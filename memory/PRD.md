@@ -46,3 +46,10 @@
 - Reminders: IST-based day count matching banner; only marked sent when an email actually goes out (failed sends retried next run).
 - Form 16: standard deduction = min(gross, 75000); plural fix; TAN hint only for HR/admin. Payroll export buttons grouped.
 - PENDING: PAYU_KEY / PAYU_SALT not yet provided — real PayU checkout untested until added.
+
+## 2026-12-09 (later) — PayU keys + iteration 7
+- PAYU_KEY/PAYU_SALT saved (shared across preview & live; user's keys are LIVE). Live keys accepted by secure.payu.in (checkout page opened → hash correct). Hash formula also verified on test.payu.in with PayU's public demo merchant.
+- Preview PAYU_PAYMENT_URL = test.payu.in → real checkout in preview fails until a matching PayU test key + Salt v1 pair is saved in the test slot. User chose to skip sandbox checkout testing.
+- Iteration 7: 141/141 pass. Follow-ups done: reminder & banner use the same IST calendar-day count (7 days = "7 days"); Form 16 partial-year note; PayU callback reverse hash supports additional_charges.
+- Test notes: managed email returns 429 when suites run repeatedly (environmental); test_iteration7_reminders_unit.py passes standalone but clashes with event loop in a combined run.
+- Demo org subscription reset to Premium yearly until 2027-12-08.

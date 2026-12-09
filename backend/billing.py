@@ -99,12 +99,12 @@ async def payu_order(body: OrderIn, request: Request, member: dict = Depends(cur
 @router.post("/billing/payu/callback")
 async def payu_callback(request: Request, key: str = Form(""), txnid: str = Form(""), amount: str = Form(""), productinfo: str = Form(""),
                         firstname: str = Form(""), email: str = Form(""), status: str = Form(""), hash: str = Form(""), mihpayid: str = Form(""),
-                        udf1: str = Form(""), udf2: str = Form(""), udf3: str = Form(""), udf4: str = Form(""), udf5: str = Form("")):
+                        udf1: str = Form(""), udf2: str = Form(""), udf3: str = Form(""), udf4: str = Form(""), udf5: str = Form(""), additional_charges: str = Form("")):
     base = app_url(request)
     pay = await db.billing_payments.find_one({"order_id": txnid, "provider": "payu"}, {"_id": 0})
     if not pay or not _payu_on() or key != os.environ["PAYU_KEY"]:
         return RedirectResponse(f"{base}/app/billing?payment=invalid", 303)
-    raw = "|".join([os.environ["PAYU_SALT"], status, "", "", "", "", "", udf5, udf4, udf3, udf2, udf1, email, firstname, productinfo, amount, txnid, key])
+    raw = ("" if not additional_charges else additional_charges + "|") + "|".join([os.environ["PAYU_SALT"], status, "", "", "", "", "", udf5, udf4, udf3, udf2, udf1, email, firstname, productinfo, amount, txnid, key])
     try:
         same_amount = Decimal(amount).quantize(Decimal("0.01")) == Decimal(pay["amount_str"])
     except InvalidOperation:
@@ -203,7 +203,7 @@ async def run_reminders(base_url: str, run_id: str):
         key = f"{org['tenant_id']}:{sub['expiry_date']}"
         if await db.reminders.find_one({"_id": key, "status": "sent"}):
             continue
-        days = (date.fromisoformat(sub["expiry_date"]) - today).days + 1
+        days = (date.fromisoformat(sub["expiry_date"]) - today).days
         ok = 0
         for u in await db.users.find({"tenant_id": org["tenant_id"], "role": "admin", "status": {"$ne": "revoked"}}, {"_id": 0, "email": 1}).to_list(50):
             if u.get("email") and await emailer.send_expiry_reminder(base_url, u["email"], org["name"], sub["plan_name"], sub["expiry_date"], days):

@@ -47,7 +47,7 @@ export default function Form16() {
             <div><p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">Part B — Salary & tax computation ({data.part_b.regime})</p>
               {row("Gross salary (section 17(1))", data.part_b.gross_salary, "form16-gross")}{row("Less: standard deduction u/s 16(ia)", data.part_b.standard_deduction)}
               {row("Professional tax paid", data.part_b.professional_tax)}{row("Total taxable income", data.part_b.taxable_income, "form16-taxable")}
-              {row("Tax on total income (incl. 4% cess, after 87A)", data.part_b.tax_on_income, "form16-tax")}{row("Tax deducted at source", data.part_b.tds_deducted, "form16-tds")}
+              {row("Tax on total income (incl. 4% cess, after 87A)", data.part_b.tax_on_income, "form16-tax")}{row("Tax deducted at source", data.part_b.tds_deducted, "form16-tds")}{data.months < 12 && <p className="pt-2 text-xs text-slate-500" data-testid="form16-partial-note">Partial year: tax shown is on salary paid so far; monthly TDS is based on projected annual income.</p>}
               {row("Employee PF contribution", data.part_b.pf_employee)}</div>
           </div>
           <p className="border-t border-slate-100 px-5 py-3 text-xs text-slate-500">System-generated summary for the employee's records. The official Form 16 Part A must still be downloaded from TRACES.</p>

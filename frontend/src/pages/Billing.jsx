@@ -8,7 +8,8 @@ import { ErrorNote, Loading, PageHeader, Panel, Stat } from "@/components/common
 import { errMsg, useApi, useFetch } from "@/lib/api";
 import { fdate, inr } from "@/lib/format";
 
-export const daysLeft = (exp) => (exp ? Math.ceil((new Date(`${exp}T23:59:59+05:30`) - new Date()) / 86400000) : null);
+const istToday = () => new Date(Date.now() + 19800000).toISOString().slice(0, 10);
+export const daysLeft = (exp) => (exp ? Math.round((Date.parse(exp) - Date.parse(istToday())) / 86400000) : null);
 
 const loadCheckout = () => new Promise((res, rej) => {
   if (window.Razorpay) return res();

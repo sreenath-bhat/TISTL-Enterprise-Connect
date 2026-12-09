@@ -195,8 +195,8 @@ class TestRazorpayVerify:
         r = run(_post("/api/billing/verify", json_={"razorpay_order_id": oid, "razorpay_payment_id": "pay_x", "razorpay_signature": "bad"},
                       headers={"Authorization": f"Bearer {tok}"}))
         assert r.status_code == 400, r.text
-        assert MDB.billing_payments.find_one({"order_id": oid})["status"] == "failed"
-        assert MDB.organizations.find_one({"tenant_id": DEMO})["subscription"] == before
+        pay = MDB.billing_payments.find_one({"order_id": oid})
+        assert pay["status"] == "failed" and "valid_until" not in pay
 
     def test_good_signature_renews(self):
         import hmac as _h

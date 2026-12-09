@@ -1,0 +1,40 @@
+{
+  "summary": "Retested all 7 iteration_6 fixes; all verified. PayU request hash (17 fields) and reverse hash checked by unit tests. A callback with a bad hash leaves the order 'created', and a later genuine callback renews the plan. Redirect is success only when status is 'paid'. New unit suite for run_reminders (emailer mocked): IST day count +1, all sends failed -> 'failed', retried next run, a partial success -> 'sent', and a repeat run skips reminders already sent. Audit actor is 'PayU' (code review). Form 16: standard_deduction = min(gross,75000) via API, '1 month paid' singular in UI, TAN hint shown to admin and hidden from member ('TAN —'). Payroll exports are grouped in data-testid=payroll-exports with no wrapping at 1920 or at 390 mobile (no horizontal overflow), and the PF ECR download works. Banner shows '3 days left' and '1 day left' correctly; I moved the demo expiry temporarily and restored it to 2027-03-31. Full regression: HTTP suites 125/125 after fixing 2 stale tests, billing unit 13/13, reminders unit 3/3. No real PayU checkout and no real emails sent.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "run_reminders", "issue": "The email day count is (expiry - IST today) + 1, so the first reminder, 7 calendar days before expiry, says 'expires in 8 days'. This matches the banner's ceil logic but may read oddly; the banner only appears at <=7."},
+      {"endpoint": "/api/hr/form16", "issue": "Tax is computed on gross paid so far, not on projected annual income. In a partial year this shows e.g. Tax on income ₹0 against TDS ₹39,650 for Admin Tester (1 month). Expected for a summary, but it may confuse users; consider a 'partial year' note."},
+      {"endpoint": "/api/billing/payu/callback", "issue": "The reverse hash ignores the optional 'additional_charges' field. If PayU ever sends additional_charges, genuine callbacks will fail verification and the redirect will be payment=invalid."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iteration7_reminders_unit.py",
+    "/app/backend/tests/test_iteration6_billing_unit.py",
+    "/app/backend/tests/test_iteration6_billing_statutory.py",
+    "/app/test_reports/pytest/pytest_results_iter7.xml"
+  ],
+  "action_items": [
+    "Optional: handle PayU 'additional_charges' in the reverse hash (additional_charges|SALT|status|...)",
+    "Optional: add a partial-year note on Form 16 when months < 12"
+  ],
+  "critical_code_review_comments": [
+    "billing.py payu_order/payu_callback: hash formats match the PayU spec (5 empty fields after udf5 in both directions)",
+    "run_reminders: an org with no admin emails is marked 'failed' and retried every run forever (harmless, but it logs every run)",
+    "Three older PayU 'created' billing_payments rows from 2026-12-09 for tistl-demo were not created by me (likely main agent/UI); I left them in place"
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iteration7_reminders_unit.py (new)",
+    "/app/backend/tests/test_iteration6_billing_statutory.py (stale tests updated: PayU now configured via process env -> configured True, providers ['payu']; Razorpay order still 503; new test_payu_order_fields with cleanup; standard_deduction assertion = min(gross,75000))"
+  ],
+  "success_rate": {"backend": "100% (141/141)", "frontend": "100%"},
+  "seed_data_creation": "Reminders unit test creates a TEST_rem_* org, 2 admin users and reminders rows, and removes them on teardown. The demo expiry was set temporarily to IST today+2 and then today for the banner check, and restored to 2027-03-31. I deleted one PayU 'created' row (ECeedf170ae3...) left behind by the stale test.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Clerk sign-in tickets are single-use: rerun python3 /app/scripts/clerk_tokens.py --ticket before each UI login. Live PAYU_KEY and PAYU_SALT are injected into the backend process env (not .env); Razorpay is not configured. Run the unit files (test_iteration6_billing_unit.py and test_iteration7_reminders_unit.py) separately with -n 0. The reminders unit test aborts if the demo expiry is within 7 days. Finalized demo payroll run id is 5dbfc240-5a6f-4bd6-9098-da04d63d72ca; TAN is unset on the demo org."
+}

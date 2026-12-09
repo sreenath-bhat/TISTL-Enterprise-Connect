@@ -26,7 +26,8 @@ class TestBilling:
         r = c["admin"].get("/billing")
         assert r.status_code == 200, r.text
         d = r.json()
-        assert d["configured"] is False and d["providers"] == [] and d["gst_rate"] == 18
+        # iteration 7: live PayU keys are now injected via process env; Razorpay still unconfigured
+        assert d["configured"] is True and d["providers"] == ["payu"] and d["gst_rate"] == 18
         assert d["subscription"]["plan_name"] == "Premium" and len(d["plans"]) >= 3
 
     @pytest.mark.parametrize("role", ["hr", "finance", "member", "sales"])
@@ -35,9 +36,20 @@ class TestBilling:
 
     def test_orders_503(self, c):
         pid = MDB.plans.find_one({"name": "Premium"})["id"]
-        for p in ("/billing/order", "/billing/payu/order"):
-            r = c["admin"].post(p, json={"plan_id": pid, "cycle": "monthly"})
-            assert r.status_code == 503 and "not configured" in r.json()["detail"], (p, r.text)
+        r = c["admin"].post("/billing/order", json={"plan_id": pid, "cycle": "monthly"})
+        assert r.status_code == 503 and "not configured" in r.json()["detail"], r.text
+
+    def test_payu_order_fields(self, c):
+        # PayU configured: order returns hosted-checkout form; record left 'created' (cleaned up by txnid)
+        pid = MDB.plans.find_one({"name": "Premium"})["id"]
+        r = c["admin"].post("/billing/payu/order", json={"plan_id": pid, "cycle": "monthly"})
+        assert r.status_code == 200, r.text
+        f = r.json()["fields"]
+        try:
+            assert f["amount"] == "9438.82" and len(f["hash"]) == 128 and f["surl"].endswith("/api/billing/payu/callback")
+            assert MDB.billing_payments.find_one({"order_id": f["txnid"]})["status"] == "created"
+        finally:
+            MDB.billing_payments.delete_one({"order_id": f["txnid"], "status": "created"})
 
     def test_order_non_admin_403(self, c):
         assert c["member"].post("/billing/order", json={"plan_id": "x", "cycle": "monthly"}).status_code == 403
@@ -192,8 +204,8 @@ class TestForm16:
         assert d["employee"]["email"].lower() == tokens["member"]["email"].lower()
         b = d["part_b"]
         assert d["assessment_year"] == "2027-28"
-        if b["gross_salary"]:
-            assert b["standard_deduction"] == 75000 and b["taxable_income"] == max(0, b["gross_salary"] - 75000)
+        # iteration 7: standard deduction capped at gross
+        assert b["standard_deduction"] == min(b["gross_salary"], 75000) and b["taxable_income"] == max(0, b["gross_salary"] - 75000)
         assert abs(sum(q["tds"] for q in d["part_a"]) - b["tds_deducted"]) < 0.02
 
     def test_member_cannot_pick_other(self, c, tokens):
