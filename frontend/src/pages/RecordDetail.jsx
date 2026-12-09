@@ -9,12 +9,12 @@ import FormDialog from "@/components/common/FormDialog";
 import { Cell, ErrorNote, Loading, PageHeader, Panel, StatusBadge } from "@/components/common/ui";
 import { DOC_ENTITIES, RESOURCES } from "@/config/resources";
 import { useApi, useFetch } from "@/lib/api";
-import { fdatetime, inr, label } from "@/lib/format";
+import { fdate, fdatetime, inr, label } from "@/lib/format";
 import DocView from "@/pages/DocView";
 import ProjectDetail from "@/pages/ProjectDetail";
 import TicketDetail from "@/pages/TicketDetail";
 
-const HIDDEN = new Set(["id", "tenant_id", "_history", "version", "created_by", "updated_by", "lines", "thread", "title", "name", "subject", "status"]);
+const HIDDEN = new Set(["created_by_name", "id", "tenant_id", "_history", "version", "created_by", "updated_by", "lines", "thread", "title", "name", "subject", "status"]);
 const REF_LINKS = { account_id: "accounts", deal_id: "deals", project_id: "projects", invoice_id: "invoices", contact_id: "contacts", sales_order_id: "sales_orders", vendor_id: "vendors", lead_id: "leads", bill_id: "bills" };
 
 export function History({ items }) {
@@ -55,7 +55,7 @@ function FieldGrid({ rec }) {
           <dt className="text-xs font-medium uppercase tracking-wider text-slate-400">{label(k)}</dt>
           <dd className="mt-1 text-sm text-slate-800" data-testid={`field-${k}`}>
             {/amount|value|total|budget|price|cost|balance|debit|credit/.test(k) && typeof v === "number" ? <span className="font-num">{inr(v)}</span>
-              : typeof v === "boolean" ? (v ? "Yes" : "No") : /_at$/.test(k) ? fdatetime(v) : String(v)}
+              : typeof v === "boolean" ? (v ? "Yes" : "No") : /_at$/.test(k) ? fdatetime(v) : /^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? fdate(v) : String(v)}
           </dd>
         </div>
       ))}

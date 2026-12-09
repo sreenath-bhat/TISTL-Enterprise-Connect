@@ -5,7 +5,7 @@ from fastapi import HTTPException
 from core import TENANT, audit, db, get_org, new_id, next_number, now, r2, today
 
 DOC_ENTITIES = {"quotes", "invoices", "bills", "purchase_orders", "sales_orders"}
-LINE_KEYS = ("item_id", "sku", "description", "hsn", "qty", "rate", "discount_pct", "gst_rate", "received_qty")
+LINE_KEYS = ("item_id", "sku", "description", "hsn", "qty", "rate", "discount_pct", "gst_rate", "received_qty", "billed_qty")
 
 ENTITIES = {
     "leads": dict(module="crm", prefix="LD", required=["name", "source"], search=["name", "email", "company", "number"], status="new"),
@@ -131,6 +131,8 @@ async def prepare(entity: str, doc: dict, member: dict, creating: bool):
         doc.update(first_response_due=(t + timedelta(hours=fr)).isoformat(), resolution_due=(t + timedelta(hours=res)).isoformat(),
                    thread=[], first_response_at=None)
         doc.setdefault("queue", "General")
+    if entity == "projects" and creating and not doc.get("manager_name"):
+        doc["manager_name"] = member.get("name", "")
     if entity == "timesheets":
         h = float(doc.get("hours") or 0)
         if not 0 < h <= 24:
@@ -375,6 +377,12 @@ async def so_fulfill(d, b, m):
     return await save("sales_orders", d, m, "fulfill", {"status": "fulfilled", "warehouse_id": wh, "fulfilled_at": now()})
 
 
+async def so_cancel(d, b, m):
+    if d["status"] != "confirmed" or d.get("invoice_id"):
+        fail(409, "Only confirmed, uninvoiced orders can be cancelled")
+    return await save("sales_orders", d, m, "cancel", {"status": "cancelled", "cancel_reason": b.get("reason", "")})
+
+
 async def so_invoice(d, b, m):
     if d.get("invoice_id"):
         fail(409, "Invoice already created for this order")
@@ -426,14 +434,16 @@ async def po_receive(d, b, m):
 
 
 async def po_bill(d, b, m):
-    if d.get("bill_id"):
-        fail(409, "Bill already created")
     if d["status"] not in {"received", "partially_received"}:
         fail(409, "Receive goods before billing")
-    lines = [{**l, "qty": l["received_qty"]} for l in d["lines"] if l.get("received_qty")]
+    lines = [{**l, "qty": r2(float(l.get("received_qty") or 0) - float(l.get("billed_qty") or 0))} for l in d["lines"]]
+    lines = [l for l in lines if l["qty"] > 0]
+    if not lines:
+        fail(409, "All received quantity is already billed")
+    d = await save("purchase_orders", d, m, "bill_claim", {"lines": [{**l, "billed_qty": l.get("received_qty", 0)} for l in d["lines"]]})
     bill = await insert("bills", {"vendor_id": d["vendor_id"], "place_of_supply": d.get("place_of_supply"), "lines": lines,
                                   "purchase_order_id": d["id"], "reference": d["number"], "due_date": _due(30)}, m)
-    return await save("purchase_orders", d, m, "bill", {"bill_id": bill["id"]})
+    return await save("purchase_orders", d, m, "bill", {"bill_id": bill["id"], "bill_ids": d.get("bill_ids", []) + [bill["id"]]})
 
 
 async def _claim(coll, d, m):
@@ -593,10 +603,12 @@ async def ticket_resolve(d, b, m):
 async def ticket_reopen(d, b, m):
     if d["status"] not in {"resolved", "closed"}:
         fail(409, "Ticket is not resolved")
-    return await save("tickets", d, m, "reopen", {"status": "open", "reopened": d.get("reopened", 0) + 1})
+    return await save("tickets", d, m, "reopen", {"status": "open", "resolved_at": None, "reopened": d.get("reopened", 0) + 1})
 
 
 async def ticket_rate(d, b, m):
+    if m["role"] != "admin" and d.get("created_by") != m["user_id"] and m["role"] != "member":
+        fail(403, "Only the requester can rate this ticket")
     r = int(b.get("rating") or 0)
     if not 1 <= r <= 5:
         fail(422, "Rating must be 1-5")
@@ -611,7 +623,7 @@ ACTIONS = {
     ("leads", "qualify"): lead_qualify, ("leads", "assign"): lead_assign, ("leads", "convert"): lead_convert,
     ("deals", "win"): deal_win, ("deals", "lose"): deal_lose,
     ("quotes", "submit"): quote_submit, ("quotes", "accept"): quote_accept, ("quotes", "revise"): quote_revise,
-    ("sales_orders", "fulfill"): so_fulfill, ("sales_orders", "invoice"): so_invoice,
+    ("sales_orders", "fulfill"): so_fulfill, ("sales_orders", "invoice"): so_invoice, ("sales_orders", "cancel"): so_cancel,
     ("purchase_orders", "submit"): po_submit, ("purchase_orders", "receive"): po_receive, ("purchase_orders", "bill"): po_bill,
     ("invoices", "post"): invoice_post, ("bills", "post"): bill_post,
     ("journals", "post"): journal_post, ("journals", "reverse"): journal_reverse,

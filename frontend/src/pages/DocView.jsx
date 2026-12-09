@@ -21,10 +21,11 @@ const ACTIONS = {
     { name: "accept", label: "Customer accepted", primary: true, when: (r) => r.status === "approved" },
     { name: "revise", label: "Revise", when: (r) => ["approved", "rejected"].includes(r.status), confirm: "Create a new revision as draft?" }],
   sales_orders: [{ name: "fulfill", label: "Pick, pack & ship", primary: true, when: (r) => r.status === "confirmed" },
-    { name: "invoice", label: "Create invoice", when: (r) => !r.invoice_id }],
+    { name: "invoice", label: "Create invoice", when: (r) => !r.invoice_id && r.status !== "cancelled" },
+    { name: "cancel", label: "Cancel order", danger: true, when: (r) => r.status === "confirmed" && !r.invoice_id, prompt: { key: "reason", label: "Cancellation reason" } }],
   purchase_orders: [{ name: "submit", label: "Submit for approval", primary: true, when: (r) => ["draft", "rejected"].includes(r.status) },
     { name: "receive", label: "Goods receipt", primary: true, when: (r) => ["approved", "partially_received"].includes(r.status) },
-    { name: "bill", label: "Create vendor bill", when: (r) => ["received", "partially_received"].includes(r.status) && !r.bill_id }],
+    { name: "bill", label: "Create vendor bill", when: (r) => ["received", "partially_received"].includes(r.status) && r.lines.some((l) => (l.received_qty || 0) > (l.billed_qty || 0)) }],
   invoices: [{ name: "post", label: "Post to ledger", primary: true, when: (r) => r.status === "draft", confirm: "Posting is final: the invoice becomes immutable and a journal is created." }],
   bills: [{ name: "post", label: "Post to ledger", primary: true, when: (r) => r.status === "draft", confirm: "Posting is final and creates an Accounts Payable journal." }],
 };

@@ -15,6 +15,7 @@ export default function Users() {
   if (error) return <ErrorNote text={error} />;
   if (loading && !data) return <Loading />;
   const setRole = async (u, role) => {
+    if (!window.confirm(`Change ${u.name}'s role to ${role}?`)) return;
     try { await api.patch(`/users/${u.user_id}/role`, { role }); toast.success(`${u.name} is now ${role}`); reload(); } catch (e) { toast.error(errMsg(e)); }
   };
   const status = async (u, action) => {
@@ -23,7 +24,7 @@ export default function Users() {
   return (
     <>
       <PageHeader eyebrow="Administration" title="Users & roles" subtitle="New people join by signing up; they start as Member until you assign a role. Revoked users are blocked on their next request." />
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="hidden gap-3 sm:grid sm:grid-cols-2 lg:grid-cols-3">
         {data.roles.map((r) => <div key={r} className="rounded-lg border border-slate-200 bg-white p-3 text-sm"><p className="font-semibold capitalize text-slate-900">{r}</p><p className="text-xs text-slate-500">{ROLE_HELP[r]}</p></div>)}
       </div>
       <Panel>
@@ -35,7 +36,7 @@ export default function Users() {
                 <tr key={u.user_id} className="border-b border-slate-100" data-testid={`user-row-${u.email}`}>
                   <td className="px-4 py-3"><p className="font-medium text-slate-900">{u.name}</p><p className="text-xs text-slate-500">{u.email}</p></td>
                   <td className="px-4">
-                    <select data-testid={`user-role-select-${u.email}`} value={u.role} onChange={(e) => setRole(u, e.target.value)} className="rounded border border-slate-200 bg-white px-2 py-1 text-sm">
+                    <select data-testid={`user-role-select-${u.email}`} value={u.role} disabled={u.user_id === me.user.user_id} title={u.user_id === me.user.user_id ? "You can't change your own role" : undefined} onChange={(e) => setRole(u, e.target.value)} className="rounded border border-slate-200 bg-white px-2 py-1 text-sm">
                       {data.roles.map((r) => <option key={r} value={r}>{label(r)}</option>)}
                     </select>
                   </td>

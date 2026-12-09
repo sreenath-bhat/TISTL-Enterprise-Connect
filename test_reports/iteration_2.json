@@ -1,0 +1,71 @@
+{
+  "summary": "Iteration 2 retest + previously untested UI. Backend: existing suite 26/26 + new retest suite 10/11 (37 total, 36 pass). UI (Playwright, Clerk ticket login per role): all 12 retest items in scope pass (item 13 passes for journals & docs). Users & roles, Organization settings, full PO→approval→partial GRN→vendor bill→post→payment, support ticket screens (reply, internal note, pending, resolve, CSAT, reopen), Stock summary + adjustment dialog all work. One real backend security bug found (member can set timesheet rate through PATCH) plus several minor issues.",
+  "retest_results": {
+    "1_ops_bill_approved_time": "PASS - stays on /app/projects/:id, toast 'Draft invoice INV-00023 created', entry shows Billed, button count goes to 0",
+    "2_timesheet_member_spoof": "PASS on create (user_id/user_name ignored, rate dropped, rate field hidden in member form). FAIL on PATCH path - see backend critical",
+    "3_journal_line_without_account_422": "PASS",
+    "4_limit_abc_422_empty_sort_ok": "PASS (also sort='$where' -> 422)",
+    "5_journal_form_balance_only_lines_with_account": "PASS - Dr 100 / Cr 0 'Difference' with Save disabled until line 2 has an account",
+    "6_dashboard_390_no_overflow": "PASS (scrollWidth 390); also users, settings, stock, ticket, project, deals board, approvals at 390 have no overflow",
+    "7_deals_board_6_columns_1920": "PASS - all 6 columns fit (board scrollWidth == clientWidth 1600)",
+    "8_stage_select_visible_desktop": "PASS",
+    "9_closed_lost_dialog_requires_reason": "PASS - empty submit blocked; cancel resets select; with reason the deal moves to Closed Lost",
+    "11_overpayment_toast_once": "PASS - exactly 1 toast",
+    "12_no_DialogTitle_warning_on_search": "PASS - no console warnings/errors",
+    "13_journal_doc_date_today_IST": "PASS for journals and PO (2026-12-09). Timesheet form date is still blank (minor)",
+    "hardening_ops_self_approve": "PASS - ops 403 on own timesheet, admin 200",
+    "hardening_invoiced_SO_edit": "PASS - 409",
+    "hardening_journals_balanced": "PASS - 0 posted journals with debit != credit in DB"
+  },
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "PATCH /api/v1/timesheets/{id}", "issue": "A member can set 'rate' on their own draft/rejected timesheet (PATCH {rate: 77777} -> 200, rate saved). project_bill then uses t.rate, so a member can inflate client invoices. The create path drops rate for members but update_record does not ('rate' is not in PROTECTED and there is no role check). Fix: in update_record, drop 'rate' (and 'billable' if wanted) from changes when entity=='timesheets' and role=='member'.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "POST /api/v1/purchase_orders/{id}/actions/bill", "issue": "After a partial receipt is billed, bill_id is set, so the rest of the quantity that is received later can never be billed (409 'Bill already created'). 'Goods receipt' is still offered. Either allow one bill per receipt or bill only the unbilled received qty."},
+      {"endpoint": "sales_orders (no cancel/delete)", "issue": "There is no way to cancel a confirmed SO. 4 confirmed SOs with qty 999999 made by the regression test (test_so_fulfill_invoice_payment 'big' order) now reserve 39,99,996 units of TIS-UPS-3K at Mumbai Bhiwandi Hub, so Available shows -39,99,980 on the Stock summary. SO creation also lets you reserve more than is on hand. Add an SO cancel action, then cancel those orders (seeded account, no TEST_ prefix) and update the test to cancel its big SO."},
+      {"endpoint": "POST /api/v1/tickets/{id}/actions/reopen", "issue": "resolved_at is not cleared when a ticket is reopened, so the SLA panel still shows a 'Resolved' time on an open ticket."},
+      {"endpoint": "POST /api/v1/tickets/{id}/actions/rate", "issue": "Agents (support/admin) can submit CSAT too; the stars are shown and clickable for agents. CSAT should be limited to the requester/member."},
+      {"endpoint": "PATCH /api/organization", "issue": "No validation of field types or ranges (e.g. discount_approval_threshold accepts any value). The UI sends numbers so it is OK today."},
+      {"endpoint": "lead convert", "issue": "Deals made by converting leads in tests are called '<Company> - New deal' with ₹0 and no TEST_ prefix, which clutters the Qualification column with 5+ ₹0 cards."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Timesheet create form", "issue": "Date field starts blank. It should default to today (IST), like journals and documents.", "selector": "[data-testid='timesheets-date-input']", "priority": "LOW"},
+      {"component": "TicketDetail header", "issue": "When channel is empty the subtitle shows 'Unlinked customer · · General' (double separator).", "selector": "h1 + p", "priority": "LOW"},
+      {"component": "TicketDetail suggested articles", "issue": "KB query uses rec.category, which is empty for tickets members create, so the panel shows the first 3 unrelated articles.", "selector": "Suggested articles panel", "priority": "LOW"},
+      {"component": "Users & roles", "issue": "The admin's own row has an editable role select with no confirmation. Now that 2 admins exist, an admin can demote themself in one click. Role changes have no confirmation dialog at all.", "selector": "[data-testid^='user-role-select-']", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Journal detail", "issues": ["Date shows raw ISO '2026-12-09' while other dates use the '09 Dec 2026' format", "Raw labels such as 'Created by name'"]},
+      {"screen": "Project detail (created by ops)", "issues": ["'Manager —' because manager_name is not set when a project is created directly"]},
+      {"screen": "Users & roles @390px", "issues": ["Six role-help cards take up the whole first screen before the users table; a compact list would work better"]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iteration2_retest.py", "/app/backend/tests/test_enterprise_connect.py", "/app/backend/tests/ui_setup_iter2.py", "/app/test_reports/pytest/pytest_iter2.xml"],
+  "action_items": [
+    "HIGH: block members from changing 'rate' through PATCH /api/v1/timesheets/{id} (update_record)",
+    "Add a sales-order cancel action, release the reservations from the 4 stale qty-999999 test SOs, and make the regression test cancel its big SO",
+    "Allow billing the remaining received qty on partially billed POs (or hide Goods receipt / explain)",
+    "Clear resolved_at on ticket reopen; limit CSAT to the requester",
+    "Default the timesheet form date to today IST; fix the ticket subtitle double separator",
+    "Add a confirmation step for role changes, and consider stopping an admin from changing their own role"
+  ],
+  "critical_code_review_comments": [
+    "server.update_record: field-level permissions are only PROTECTED + status_editable. Role-sensitive fields (timesheet rate/billable, ticket priority/assignee for members) need per-role filtering",
+    "FormDialog useEffect depends on `fields`. DocView/PaymentButton build new field arrays on every render, so form state can reset if the parent re-renders while the dialog is open. It did not happen in this test (qty kept after 1.5s), but memoise the fields",
+    "JournalForm head.date is computed once at mount (useState initialiser), so it goes stale if the page stays open past midnight",
+    "_admin_guard counts admins only in IN_ENV; fine now. Note the real ADMIN_EMAIL user (sreenath.bhat@tistl.in) is signed up as admin, so the last-admin guard cannot be tested end to end without demoting someone",
+    "There are no DELETE/cancel endpoints for any entity, so test data cannot be cleaned up (see seed_data_creation)"
+  ],
+  "updated_files": ["/app/backend/tests/test_iteration2_retest.py (new)", "/app/backend/tests/ui_setup_iter2.py (new helper, not a test)"],
+  "success_rate": {"backend": "97% (36/37; the 1 failure is the real rate-PATCH bug)", "frontend": "100% of requested flows passed; 4 minor UI bugs + 3 design notes"},
+  "test_credentials": "From /app/memory/test_credentials.md; tickets via python3 /app/scripts/clerk_tokens.py --ticket. Clerk session tokens are short-lived (~60s): regenerate right before each pytest run. A Clerk sign-in occasionally hangs on the splash screen; regenerating tickets fixes it",
+  "seed_data_creation": "TEST_ records created (cannot be deleted, no delete endpoints): projects TEST_Prj2/3/4/5/UIPrj, their timesheets, invoices INV from project billing, SOs with TEST_svc/TEST_d lines, ticket TKT-00011 TEST_UITicket, deal DL-00021 TEST_UIDeal (closed lost), PO-00007 (TEST_ui PO) + its vendor bill (posted, ₹5,000 paid), draft journal JV-00058 'TEST_ui jv', and TEST_ journals. Stock adjustments were netted to zero (+2/-2, +3/-3). Data defect caused by this run and already reverted: my first users test demoted ec.admin to 'sales' (the guard allowed it because sreenath.bhat is a second admin). It was restored to admin straight away in Mongo; I also checked that support's role/status and the org discount threshold (10) were restored.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run pytest with fresh tokens: `python3 /app/scripts/clerk_tokens.py --ticket && cd /app/backend && python -m pytest tests -q`. Do NOT demote/revoke ec.admin: 2 admins exist (ec.admin + sreenath.bhat), so the last-admin guard will NOT protect it. test_member_patch_rate_on_own_draft is the open bug. For UI use new_context() per role with a fresh ticket. Not covered: drag-and-drop on boards, Reports export, quote approval UI (passed in iteration 1).",
+  "rca of the issue": "Timesheet rate bug: logic.insert pops 'rate' for members, but server.update_record builds changes = body minus PROTECTED, and 'rate' is not in PROTECTED and has no role check. Repro: as member, POST /v1/timesheets, then PATCH /v1/timesheets/{id} {rate: 77777} -> 200 with rate 77777. After approval, project_bill uses t.rate. Fix: in update_record, when entity=='timesheets' and member role in own-set, changes.pop('rate', None)."
+}

@@ -61,7 +61,7 @@ export default function FormDialog({ open, onOpenChange, title, fields, initial,
   const [busy, setBusy] = useState(false);
   const { me } = useApi();
   useEffect(() => {
-    if (open) setForm(initial || Object.fromEntries(fields.filter((f) => f.default !== undefined).map((f) => [f.key, f.default])));
+    if (open) setForm(initial || Object.fromEntries(fields.filter((f) => f.default !== undefined).map((f) => [f.key, f.default === "today" ? new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }) : f.default])));
   }, [open, initial, fields]);
   const visible = fields.filter((f) => !f.roles || f.roles.includes(me?.user.role));
   const submit = async (e) => {

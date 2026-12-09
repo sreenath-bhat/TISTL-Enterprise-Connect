@@ -14,7 +14,7 @@ export default function TicketDetail({ rec, reload }) {
   const [internal, setInternal] = useState(false);
   const [busy, setBusy] = useState(false);
   const agent = me.user.role !== "member";
-  const kb = useFetch(me.permissions.kb_articles?.read ? `/v1/kb_articles?q=${encodeURIComponent(rec.category || "")}&limit=3` : null);
+  const kb = useFetch(me.permissions.kb_articles?.read ? `/v1/kb_articles?q=${encodeURIComponent(rec.category || rec.subject.split(" ")[0] || "")}&limit=3` : null);
   const act = async (name, body = {}) => {
     setBusy(true);
     try {
@@ -31,7 +31,7 @@ export default function TicketDetail({ rec, reload }) {
   };
   return (
     <>
-      <PageHeader eyebrow={`Ticket · ${rec.number}`} title={rec.subject} subtitle={`${rec.account_name || "Unlinked customer"} · ${label(rec.channel)} · ${rec.queue}`}>
+      <PageHeader eyebrow={`Ticket · ${rec.number}`} title={rec.subject} subtitle={[rec.account_name || "Unlinked customer", label(rec.channel), rec.queue].filter(Boolean).join(" · ")}>
         <StatusBadge value={rec.priority} testid="ticket-priority" />
         <StatusBadge value={rec.status} testid="ticket-status" />
         <StatusBadge value={sla} testid="ticket-sla" />
@@ -81,7 +81,7 @@ export default function TicketDetail({ rec, reload }) {
               <div className="flex justify-between"><dt className="text-slate-500">Resolved</dt><dd>{fdatetime(rec.resolved_at)}</dd></div>
             </dl>
           </Panel>
-          {closed && (
+          {closed && (!agent || rec.created_by === me.user.user_id || me.user.role === "admin") && (
             <Panel title="Customer satisfaction">
               <div className="flex gap-1 p-4" data-testid="ticket-csat">
                 {[1, 2, 3, 4, 5].map((n) => (

@@ -138,6 +138,8 @@ async def update_record(entity: str, rid: str, body: dict = Body(...), member: d
     if "version" in body and int(body["version"]) != doc["version"]:
         raise HTTPException(409, "Record was changed by someone else; reload and retry")
     changes = {k: v for k, v in body.items() if k not in PROTECTED}
+    if entity == "timesheets" and member["role"] == "member":
+        changes.pop("rate", None)
     if e.get("status_editable") and body.get("status") and member["role"] not in e.get("own", set()):
         changes["status"] = body["status"]
     if entity == "sales_orders" and doc.get("invoice_id"):
@@ -282,6 +284,14 @@ ORG_FIELDS = {"name", "legal_name", "gstin", "pan", "state", "address", "city", 
 @api.patch("/organization")
 async def org_patch(body: dict = Body(...), member: dict = Depends(require_role("admin"))):
     changes = {k: v for k, v in body.items() if k in ORG_FIELDS}
+    try:
+        for k, hi in (("discount_approval_threshold", 100), ("po_approval_threshold", 1e12)):
+            if k in changes:
+                changes[k] = float(changes[k])
+                if not 0 <= changes[k] <= hi:
+                    raise ValueError
+    except (TypeError, ValueError):
+        raise HTTPException(422, "Approval thresholds must be valid non-negative numbers (discount ≤ 100%)")
     await db.organizations.update_one({"tenant_id": TENANT}, {"$set": {**changes, "updated_at": now()}})
     await audit(member, "configure", "organizations", TENANT, ", ".join(changes))
     return await get_org()
