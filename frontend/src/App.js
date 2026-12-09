@@ -16,6 +16,9 @@ import { ReportCatalog, ReportView } from "@/pages/Reports";
 import Users from "@/pages/Users";
 import Settings from "@/pages/Settings";
 import Stock from "@/pages/Stock";
+import MyHR from "@/pages/MyHR";
+import OrgChart from "@/pages/OrgChart";
+import Platform from "@/pages/Platform";
 
 function Protected({ children }) {
   return (
@@ -31,7 +34,7 @@ function AuthPage({ children }) {
     <div className="grain flex min-h-screen items-center justify-center bg-slate-50 p-4">
       <div className="flex flex-col items-center gap-6">
         <div className="flex items-center gap-2.5">
-          <div className="grid h-9 w-9 place-items-center rounded-md bg-amber-500 font-black text-slate-900">EC</div>
+          <div className="grid h-9 w-9 place-items-center rounded-md bg-yellow-500 font-black text-slate-900">EC</div>
           <span className="text-lg font-bold text-slate-900">Enterprise Connect</span>
         </div>
         {children}
@@ -66,6 +69,9 @@ function App() {
               <Route path="admin/users" element={<Users />} />
               <Route path="admin/settings" element={<Settings />} />
               <Route path="inventory/stock" element={<Stock />} />
+              <Route path="hr/me" element={<MyHR />} />
+              <Route path="hr/org-chart" element={<OrgChart />} />
+              <Route path="platform" element={<Platform />} />
               <Route path="deals/board" element={<DealsBoard />} />
               <Route path=":entity" element={<ResourceList />} />
               <Route path=":entity/new" element={<DocEditor />} />

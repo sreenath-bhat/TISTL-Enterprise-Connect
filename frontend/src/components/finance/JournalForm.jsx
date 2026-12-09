@@ -55,12 +55,12 @@ export default function JournalForm({ open, onOpenChange, onSaved }) {
             ))}
             <Button type="button" size="sm" variant="outline" onClick={() => setLines([...lines, empty()])} data-testid="journal-add-line"><Plus className="mr-1 h-4 w-4" />Line</Button>
           </div>
-          <div className={`flex justify-end gap-6 rounded-md px-3 py-2 text-sm font-num ${balanced ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-800"}`} data-testid="journal-balance">
+          <div className={`flex justify-end gap-6 rounded-md px-3 py-2 text-sm font-num ${balanced ? "bg-emerald-50 text-emerald-700" : "bg-yellow-50 text-yellow-800"}`} data-testid="journal-balance">
             <span>Dr {inr(dr)}</span><span>Cr {inr(cr)}</span><span>{balanced ? "Balanced" : `Difference ${inr(dr - cr)}`}</span>
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-            <Button type="submit" disabled={!balanced} className="bg-slate-900" data-testid="journal-save-button">Save draft</Button>
+            <Button type="submit" disabled={!balanced} className="bg-yellow-400 text-slate-900 hover:bg-yellow-300" data-testid="journal-save-button">Save draft</Button>
           </DialogFooter>
         </form>
       </DialogContent>

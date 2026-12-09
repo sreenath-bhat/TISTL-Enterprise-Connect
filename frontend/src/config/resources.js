@@ -163,10 +163,82 @@ export const RESOURCES = {
   },
 };
 
+const LEAVE_TYPES = ["CL", "SL", "EL", "LWP"];
+Object.assign(RESOURCES, {
+  departments: {
+    title: "Departments", module: "hr", singular: "Department",
+    columns: [{ key: "name" }, { key: "head_name", label: "Head" }, { key: "status", type: "status" }],
+    fields: [{ key: "name", required: true }, ref("head_id", "employees", "Department head")],
+  },
+  employees: {
+    title: "Employees", module: "hr", singular: "Employee",
+    columns: [{ key: "number", label: "Code", mono: true }, { key: "name" }, { key: "designation" }, { key: "department_name", label: "Department" },
+      { key: "manager_name", label: "Reports to" }, { key: "rating", type: "num" }, { key: "status", type: "status" }],
+    fields: [{ key: "name", required: true }, { key: "email", type: "email", required: true }, ref("department_id", "departments", "Department"),
+      { key: "designation" }, ref("manager_id", "employees", "Reporting manager"), { key: "date_of_joining", type: "date" },
+      { key: "employment_type", type: "select", options: ["full_time", "contract", "intern"] }, { key: "ctc_annual", type: "number", label: "Annual CTC (₹)" },
+      { key: "pan", label: "PAN" }, { key: "uan", label: "UAN (PF)" }, { key: "bank_account", label: "Bank account" }, { key: "phone" }, { key: "address", type: "textarea" }],
+    related: [{ entity: "employee_documents", filter: "employee_id" }, { entity: "leave_requests", filter: "employee_id" }, { entity: "appraisals", filter: "employee_id" }, { entity: "payslips", filter: "employee_id" }],
+  },
+  leave_requests: {
+    title: "Leave Requests", module: "hr", singular: "Leave request",
+    columns: [{ key: "number", label: "ID", mono: true }, { key: "employee_name", label: "Employee" }, { key: "leave_type", label: "Type" },
+      { key: "from_date", label: "From", type: "date" }, { key: "to_date", label: "To", type: "date" }, { key: "days", type: "num" }, { key: "status", type: "status" }],
+    fields: [ref("employee_id", "employees", "Employee", { roles: ["admin", "hr"] }), { key: "leave_type", type: "select", options: LEAVE_TYPES, required: true, label: "Leave type (CL casual · SL sick · EL earned · LWP unpaid)" },
+      { key: "from_date", type: "date", required: true }, { key: "to_date", type: "date", required: true }, { key: "reason", type: "textarea" }],
+    statuses: ["pending", "approved", "rejected", "cancelled"],
+    actions: [{ name: "approve", label: "Approve", primary: true, when: (r) => r.status === "pending", approver: true },
+      { name: "reject", label: "Reject", danger: true, when: (r) => r.status === "pending", approver: true, prompt: { key: "reason", label: "Reason" } },
+      { name: "cancel", label: "Cancel request", when: (r) => r.status === "pending", self: true, confirm: "Cancel this leave request?" }],
+  },
+  attendance: {
+    title: "Attendance", module: "hr", singular: "Attendance",
+    columns: [{ key: "employee_name", label: "Employee" }, { key: "date", type: "date" }, { key: "check_in", label: "In" }, { key: "check_out", label: "Out" },
+      { key: "hours", type: "num" }, { key: "status", type: "status" }],
+    fields: [ref("employee_id", "employees", "Employee", { required: true }), { key: "date", type: "date", required: true, default: "today" },
+      { key: "check_in", type: "time" }, { key: "check_out", type: "time" }, { key: "hours", type: "number" }, { key: "mode", type: "select", options: ["office", "wfh", "field"] }],
+    statuses: ["present", "half_day", "absent"],
+  },
+  appraisals: {
+    title: "Appraisals", module: "hr", singular: "Appraisal",
+    columns: [{ key: "number", label: "ID", mono: true }, { key: "employee_name", label: "Employee" }, { key: "cycle" }, { key: "self_rating", label: "Self", type: "num" },
+      { key: "manager_rating", label: "Manager", type: "num" }, { key: "status", type: "status" }],
+    fields: [ref("employee_id", "employees", "Employee", { roles: ["admin", "hr"] }), { key: "cycle", required: true, label: "Cycle (e.g. FY 2026-27 H1)" }, { key: "goals", type: "textarea" }],
+    statuses: ["self_review", "manager_review", "completed"],
+    actions: [{ name: "self_submit", label: "Submit self appraisal", primary: true, self: true, when: (r) => r.status === "self_review",
+      fields: [{ key: "self_rating", type: "select", options: [1, 2, 3, 4, 5], number: true, required: true, label: "Self rating (1-5)" }, { key: "achievements", type: "textarea" }, { key: "self_comments", type: "textarea", label: "Comments" }] },
+      { name: "manager_submit", label: "Manager review", primary: true, approver: true, when: (r) => r.status === "manager_review",
+        fields: [{ key: "manager_rating", type: "select", options: [1, 2, 3, 4, 5], number: true, required: true, label: "Manager rating (1-5)" }, { key: "manager_comments", type: "textarea", label: "Comments" }] }],
+  },
+  employee_documents: {
+    title: "Employee Documents", module: "hr", singular: "Document", upload: true,
+    columns: [{ key: "employee_name", label: "Employee" }, { key: "doc_type", label: "Type", type: "label" }, { key: "title" }, { key: "filename", label: "File" }, { key: "created_at", label: "Uploaded", type: "date" }],
+    fields: [ref("employee_id", "employees", "Employee", { roles: ["admin", "hr"] }), { key: "doc_type", type: "select", required: true, label: "Document type",
+      options: ["resume", "educational_certificate", "experience_letter", "relieving_letter", "id_proof", "address_proof", "offer_letter", "other"] }, { key: "title" }],
+  },
+  hr_documents: {
+    title: "Policies & Training", module: "hr", singular: "HR document", upload: true, optionalFile: true,
+    columns: [{ key: "title" }, { key: "category", type: "label" }, { key: "filename", label: "File" }, { key: "updated_at", label: "Updated", type: "date" }],
+    fields: [{ key: "title", required: true }, { key: "category", type: "select", required: true, options: ["policy", "training", "workflow", "org_chart", "handbook", "other"] }, { key: "body", type: "textarea", label: "Summary / content" }],
+    statuses: [],
+  },
+  payroll_runs: {
+    title: "Payroll", module: "hr", singular: "Payroll run",
+    columns: [{ key: "number", label: "Run", mono: true }, { key: "month" }, { key: "employees", type: "num" }, { key: "gross", type: "inr" }, { key: "deductions", type: "inr" }, { key: "net", type: "inr" }, { key: "status", type: "status" }],
+    fields: [{ key: "month", type: "month", required: true, label: "Payroll month" }],
+    actions: [{ name: "finalize", label: "Finalise & post to ledger", primary: true, when: (r) => r.status === "draft", confirm: "Finalising locks payslips and posts the salary journal." }],
+  },
+  payslips: {
+    title: "Payslips", module: "hr", singular: "Payslip", noCreate: true,
+    columns: [{ key: "month" }, { key: "employee_name", label: "Employee" }, { key: "gross", type: "inr" }, { key: "total_deductions", label: "Deductions", type: "inr" }, { key: "net_pay", label: "Net pay", type: "inr" }, { key: "status", type: "status" }],
+  },
+});
+
 export const NAV = [
   { group: "CRM & Sales", module: "crm", items: ["leads", "deals", "accounts", "contacts", "quotes", "activities"] },
   { group: "Finance & GST", module: "finance", items: ["invoices", "bills", "payments", "journals", "ledger_accounts"] },
   { group: "Inventory", module: "inventory", items: ["stock", "items", "warehouses", "purchase_orders", "sales_orders", "vendors", "stock_movements"] },
   { group: "Projects", module: "projects", items: ["projects", "tasks", "timesheets"] },
   { group: "Service Desk", module: "support", items: ["tickets", "kb_articles"] },
+  { group: "People & HR", module: "hr", items: ["my_hr", "employees", "departments", "leave_requests", "attendance", "appraisals", "employee_documents", "payroll_runs", "payslips", "hr_documents", "org_chart"] },
 ];

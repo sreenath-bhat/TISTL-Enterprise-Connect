@@ -20,7 +20,7 @@ export function ReportCatalog() {
     <>
       <PageHeader eyebrow="Analytics" title="Report catalogue" subtitle={`${data.length} reports available to your role. Exports respect your permissions.`}>
         <label className="relative block w-64"><Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-          <input data-testid="report-search-input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a report" className="w-full rounded-md border border-slate-200 py-2 pl-9 pr-3 text-sm outline-none focus:border-amber-500" /></label>
+          <input data-testid="report-search-input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a report" className="w-full rounded-md border border-slate-200 py-2 pl-9 pr-3 text-sm outline-none focus:border-yellow-500" /></label>
       </PageHeader>
       <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
         {Object.entries(groups).map(([m, rs]) => (
@@ -28,7 +28,7 @@ export function ReportCatalog() {
             <ul className="divide-y divide-slate-100">
               {rs.map((r) => (
                 <li key={r.id}>
-                  <Link to={`/app/reports/${r.id}`} data-testid={`report-link-${r.id}`} className="flex items-center gap-3 px-5 py-3 text-sm transition-colors hover:bg-amber-50/50">
+                  <Link to={`/app/reports/${r.id}`} data-testid={`report-link-${r.id}`} className="flex items-center gap-3 px-5 py-3 text-sm transition-colors hover:bg-yellow-50/50">
                     <FileText className="h-4 w-4 text-slate-400" /><span className="font-num text-xs text-slate-400">{r.id}</span><span className="font-medium text-slate-800">{r.name}</span>
                   </Link>
                 </li>
@@ -71,7 +71,7 @@ export function ReportView() {
         <div className="flex flex-wrap items-end gap-3 p-4">
           <label className="space-y-1"><span className="text-xs text-slate-500">From</span><input data-testid="report-from" type="date" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} className="block rounded-md border border-slate-200 px-3 py-1.5 text-sm" /></label>
           <label className="space-y-1"><span className="text-xs text-slate-500">To / As of</span><input data-testid="report-to" type="date" value={range.to} onChange={(e) => setRange({ ...range, to: e.target.value })} className="block rounded-md border border-slate-200 px-3 py-1.5 text-sm" /></label>
-          <Button size="sm" onClick={() => setApplied(range)} className="bg-slate-900" data-testid="report-apply">Apply</Button>
+          <Button size="sm" onClick={() => setApplied(range)} className="bg-yellow-400 text-slate-900 hover:bg-yellow-300" data-testid="report-apply">Apply</Button>
           <input data-testid="report-filter-input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter rows…" className="ml-auto rounded-md border border-slate-200 px-3 py-1.5 text-sm" />
         </div>
       </Panel>

@@ -9,7 +9,7 @@ from pymongo import MongoClient
 
 load_dotenv("/app/backend/.env")
 SK = os.environ["CLERK_SECRET_KEY"]
-USERS = {"admin": "ec.admin+clerk_test@example.com", "finance": "ec.finance+clerk_test@example.com",
+USERS = {"admin": "ec.admin+clerk_test@example.com", "hr": "ec.hr+clerk_test@example.com", "finance": "ec.finance+clerk_test@example.com",
          "sales": "ec.sales+clerk_test@example.com", "operations": "ec.ops+clerk_test@example.com",
          "support": "ec.support+clerk_test@example.com", "member": "ec.member+clerk_test@example.com"}
 
@@ -27,7 +27,7 @@ for role, email in USERS.items():
     user = found[0] if found else bapi("/users", {"email_address": [email], "password": "Test-pass-12345!", "skip_password_checks": True,
                                                   "first_name": role.capitalize(), "last_name": "Tester"})
     db.users.update_one({"user_id": user["id"]}, {"$set": {"role": role, "env": "preview", "email": email, "name": f"{role.capitalize()} Tester",
-                                                           "status": "active", "tenant_id": "tistl-demo"}}, upsert=True)
+                                                           "status": "active", "tenant_id": "tistl-demo", "is_super": role == "admin"}}, upsert=True)
     session = bapi("/sessions", {"user_id": user["id"]})
     tok = bapi(f"/sessions/{session['id']}/tokens", {"expires_in_seconds": 3600})["jwt"]
     entry = {"user_id": user["id"], "email": email, "token": tok}

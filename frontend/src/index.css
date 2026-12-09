@@ -11,21 +11,21 @@
         --card-foreground: 222 47% 11%;
         --popover: 0 0% 100%;
         --popover-foreground: 222 47% 11%;
-        --primary: 222 47% 11%;
-        --primary-foreground: 0 0% 100%;
+        --primary: 48 96% 53%;
+        --primary-foreground: 222 47% 11%;
         --secondary: 210 40% 96%;
         --secondary-foreground: 222 47% 11%;
         --muted: 210 40% 96%;
         --muted-foreground: 215 16% 47%;
-        --accent: 38 92% 95%;
-        --accent-foreground: 26 90% 37%;
+        --accent: 55 97% 92%;
+        --accent-foreground: 41 96% 30%;
         --destructive: 0 72% 51%;
         --destructive-foreground: 0 0% 98%;
         --border: 214 32% 91%;
         --input: 214 32% 91%;
-        --ring: 32 95% 44%;
+        --ring: 48 96% 53%;
         --radius: 0.5rem;
-        --saffron: #D97706;
+        --brand-yellow: #FACC15;
     }
 }
 
@@ -36,7 +36,7 @@
         font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
         -webkit-font-smoothing: antialiased;
     }
-    ::selection { background: #FDE68A; color: #0F172A; }
+    ::selection { background: #FEF08A; color: #0F172A; }
 }
 
 .font-num { font-family: "JetBrains Mono", Menlo, monospace; font-variant-numeric: tabular-nums; }

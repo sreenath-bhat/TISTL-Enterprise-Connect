@@ -39,7 +39,7 @@ export default function Approvals() {
               <div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2"><StatusBadge value={a.status} /><span className="text-xs uppercase tracking-wider text-slate-400">{label(a.entity)} · approver: {a.approver_role}</span></div>
-                  <Link to={`/app/${a.entity}/${a.record_id}`} className="block text-base font-semibold text-slate-900 hover:text-amber-700" data-testid={`approval-link-${a.record_number}`}>{a.title}</Link>
+                  <Link to={`/app/${a.entity}/${a.record_id}`} className="block text-base font-semibold text-slate-900 hover:text-yellow-700" data-testid={`approval-link-${a.record_number}`}>{a.title}</Link>
                   <p className="text-sm text-slate-500">{a.reason} · requested by {a.requested_by_name} · {fdatetime(a.created_at)}</p>
                   {a.decided_by && <p className="text-xs text-slate-500">Decided by {a.decided_by} · {fdatetime(a.decided_at)} {a.comment && `· “${a.comment}”`}</p>}
                 </div>

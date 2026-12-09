@@ -1,14 +1,16 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { UserButton } from "@clerk/react";
-import { BarChart3, Boxes, Briefcase, CheckSquare, FolderKanban, Headphones, Home, Landmark, Menu, Search, Settings, Users, X } from "lucide-react";
+import { BarChart3, Boxes, Briefcase, Building2, CheckSquare, FolderKanban, Headphones, Home, Landmark, Menu, Search, Settings, UserRound, Users, X } from "lucide-react";
+import { SignOutButton } from "@clerk/react";
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { NAV, RESOURCES } from "@/config/resources";
 import { useApi } from "@/lib/api";
 import { label } from "@/lib/format";
 import { ErrorNote, Loading } from "@/components/common/ui";
 
-const ICONS = { crm: Briefcase, finance: Landmark, inventory: Boxes, projects: FolderKanban, support: Headphones };
+const ICONS = { crm: Briefcase, finance: Landmark, inventory: Boxes, projects: FolderKanban, support: Headphones, hr: UserRound };
+const SPECIAL = { stock: ["/app/inventory/stock", "Stock summary"], my_hr: ["/app/hr/me", "My HR"], org_chart: ["/app/hr/org-chart", "Org chart"] };
 export const pathFor = (entity, id) => (id ? `/app/${entity}/${id}` : `/app/${entity}`);
 
 function useNav() {
@@ -16,17 +18,21 @@ function useNav() {
   if (!me) return [];
   return NAV.map((g) => ({
     ...g,
-    items: g.items.filter((e) => (e === "stock" ? me.permissions.items?.read && me.modules.includes("inventory") : me.permissions[e]?.read)),
+    items: g.items.filter((e) => (e === "stock" ? me.permissions.items?.read && me.modules.includes("inventory")
+      : e === "my_hr" ? me.employee && me.permissions.leave_requests?.read
+      : e === "org_chart" ? me.permissions.departments?.read
+      : e === "employees" || e === "attendance" || e === "employee_documents" || e === "payslips" ? me.permissions[e]?.read && ["admin", "hr", "finance"].includes(me.user.role) && (e !== "employee_documents" || me.user.role !== "finance")
+      : me.permissions[e]?.read)),
   })).filter((g) => g.items.length);
 }
 
 function NavItem({ to, icon: Icon, children, testid, badge, onClick }) {
   return (
     <NavLink to={to} end={to === "/app"} onClick={onClick} data-testid={testid}
-      className={({ isActive }) => `flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13px] transition-colors ${isActive ? "bg-amber-500/15 text-amber-300 font-semibold" : "text-slate-300 hover:bg-white/5 hover:text-white"}`}>
+      className={({ isActive }) => `flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13px] transition-colors ${isActive ? "bg-yellow-500/15 text-yellow-300 font-semibold" : "text-slate-300 hover:bg-white/5 hover:text-white"}`}>
       {Icon && <Icon className="h-4 w-4 shrink-0" />}
       <span className="flex-1 truncate">{children}</span>
-      {badge ? <span className="rounded-full bg-amber-500 px-1.5 text-[11px] font-bold text-slate-900">{badge}</span> : null}
+      {badge ? <span className="rounded-full bg-yellow-500 px-1.5 text-[11px] font-bold text-slate-900">{badge}</span> : null}
     </NavLink>
   );
 }
@@ -37,7 +43,7 @@ function Sidebar({ onNavigate }) {
   return (
     <div className="flex h-full flex-col bg-[#0B1220] text-slate-200">
       <Link to="/app" onClick={onNavigate} className="flex items-center gap-2.5 px-4 py-4" data-testid="brand-link">
-        <div className="grid h-8 w-8 place-items-center rounded-md bg-amber-500 font-black text-slate-900">EC</div>
+        <div className="grid h-8 w-8 place-items-center rounded-md bg-yellow-500 font-black text-slate-900">EC</div>
         <div className="leading-tight">
           <p className="text-sm font-bold text-white">Enterprise Connect</p>
           <p className="text-[11px] text-slate-400">{me?.organization?.name?.split(" ").slice(0, 2).join(" ")}</p>
@@ -56,14 +62,20 @@ function Sidebar({ onNavigate }) {
               <p className="mb-1 flex items-center gap-2 px-2.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500"><Icon className="h-3.5 w-3.5" />{g.group}</p>
               <div className="space-y-0.5">
                 {g.items.map((e) => (
-                  <NavItem key={e} to={e === "stock" ? "/app/inventory/stock" : pathFor(e)} testid={`nav-${e}`} onClick={onNavigate}>
-                    {e === "stock" ? "Stock summary" : RESOURCES[e].title}
+                  <NavItem key={e} to={SPECIAL[e]?.[0] || pathFor(e)} testid={`nav-${e}`} onClick={onNavigate}>
+                    {SPECIAL[e]?.[1] || RESOURCES[e].title}
                   </NavItem>
                 ))}
               </div>
             </div>
           );
         })}
+        {me?.user.is_super && (
+          <div>
+            <p className="mb-1 px-2.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">Platform</p>
+            <NavItem to="/app/platform" icon={Building2} testid="nav-platform" onClick={onNavigate}>Tenants & plans</NavItem>
+          </div>
+        )}
         {me?.user.role === "admin" && (
           <div>
             <p className="mb-1 px-2.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">Administration</p>
@@ -125,7 +137,13 @@ export default function AppShell() {
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
   }, []);
-  if (meError) return <div className="p-8"><ErrorNote text={meError} /></div>;
+  if (meError)
+    return (
+      <div className="mx-auto max-w-lg space-y-4 p-8" data-testid="no-access-screen">
+        <ErrorNote text={meError.replace("NO_TENANT: ", "")} />
+        <SignOutButton><button className="rounded-md bg-yellow-400 px-4 py-2 text-sm font-semibold text-slate-900" data-testid="no-access-sign-out">Sign out</button></SignOutButton>
+      </div>
+    );
   if (!me) return <Loading text="Loading your workspace" />;
   return (
     <div className="min-h-screen bg-slate-50">
@@ -144,7 +162,7 @@ export default function AppShell() {
           <div className="flex items-center gap-2">
             <button className="lg:hidden" onClick={() => setDrawer(true)} data-testid="mobile-menu-button"><Menu className="h-5 w-5" /></button>
             <button onClick={() => setSearch(true)} data-testid="global-search-button"
-              className="flex items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm text-slate-500 transition-colors hover:border-amber-400 sm:w-80">
+              className="flex items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm text-slate-500 transition-colors hover:border-yellow-400 sm:w-80">
               <Search className="h-4 w-4" /><span className="hidden sm:inline">Search everything</span>
               <kbd className="ml-auto hidden rounded border bg-white px-1.5 text-[10px] sm:inline">Ctrl K</kbd>
             </button>
@@ -152,16 +170,21 @@ export default function AppShell() {
           <div className="flex items-center gap-3">
             <div className="hidden text-right sm:block">
               <p className="text-sm font-semibold text-slate-800" data-testid="header-user-name">{me.user.name}</p>
-              <p className="text-[11px] uppercase tracking-wider text-amber-700" data-testid="header-user-role">{me.user.role}</p>
+              <p className="text-[11px] uppercase tracking-wider text-yellow-700" data-testid="header-user-role">{me.user.role}</p>
             </div>
             <UserButton />
           </div>
         </header>
+        {me.user.read_only && (
+          <div className="no-print bg-red-600 px-4 py-2 text-center text-sm font-medium text-white" data-testid="subscription-expired-banner">
+            Your {me.organization?.subscription?.plan_name} subscription expired on {me.organization?.subscription?.expiry_date}. The workspace is read-only until it is renewed.
+          </div>
+        )}
         <main key={loc.pathname} className={`mx-auto min-w-0 overflow-x-hidden ${loc.pathname === "/app/deals/board" ? "max-w-none" : "max-w-7xl"} space-y-6 p-4 pb-24 sm:p-6 lg:p-8 lg:pb-8`}><Outlet /></main>
       </div>
       <nav className="no-print fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-slate-200 bg-white lg:hidden">
         {BOTTOM.map((b) => (
-          <NavLink key={b.to} to={b.to} end data-testid={b.testid} className={({ isActive }) => `flex flex-col items-center gap-0.5 py-2 text-[11px] ${isActive ? "text-amber-700" : "text-slate-500"}`}>
+          <NavLink key={b.to} to={b.to} end data-testid={b.testid} className={({ isActive }) => `flex flex-col items-center gap-0.5 py-2 text-[11px] ${isActive ? "text-yellow-700" : "text-slate-500"}`}>
             <b.icon className="h-5 w-5" />{b.label}
           </NavLink>
         ))}

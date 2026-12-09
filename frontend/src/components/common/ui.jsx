@@ -28,7 +28,7 @@ export function Cell({ col, row }) {
     case "label": return <span>{label(v) || "—"}</span>;
     case "bool": return <span>{v ? "Yes" : "No"}</span>;
     case "sla": return <StatusBadge value={slaOf(row)} />;
-    case "flag": return v ? <span className="inline-flex items-center gap-1 text-amber-700 text-xs"><AlertTriangle className="h-3.5 w-3.5" />{v === true ? "Flagged" : v}</span> : null;
+    case "flag": return v ? <span className="inline-flex items-center gap-1 text-yellow-700 text-xs"><AlertTriangle className="h-3.5 w-3.5" />{v === true ? "Flagged" : v}</span> : null;
     default: return <span className={col.mono ? "font-num text-[13px]" : ""}>{v === undefined || v === null || v === "" ? "—" : String(v)}</span>;
   }
 }
@@ -39,7 +39,7 @@ export function PageHeader({ title, subtitle, children, eyebrow }) {
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between fade-up">
       <div>
-        {eyebrow && <p className="text-xs font-semibold uppercase tracking-[0.18em] text-amber-700">{eyebrow}</p>}
+        {eyebrow && <p className="text-xs font-semibold uppercase tracking-[0.18em] text-yellow-700">{eyebrow}</p>}
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900" data-testid="page-title">{title}</h1>
         {subtitle && <p className="mt-1 text-sm text-slate-500">{subtitle}</p>}
       </div>
@@ -72,7 +72,7 @@ export function ErrorNote({ text }) {
 
 export function Stat({ label: l, value, hint, testid, accent }) {
   return (
-    <div data-testid={testid} className={`min-w-0 rounded-xl border bg-white p-4 sm:p-5 fade-up ${accent ? "border-amber-300 ring-1 ring-amber-100" : "border-slate-200"}`}>
+    <div data-testid={testid} className={`min-w-0 rounded-xl border bg-white p-4 sm:p-5 fade-up ${accent ? "border-yellow-300 ring-1 ring-yellow-100" : "border-slate-200"}`}>
       <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">{l}</p>
       <p className="mt-2 font-num text-xl sm:text-2xl font-bold tracking-tight text-slate-900">{value}</p>
       {hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}

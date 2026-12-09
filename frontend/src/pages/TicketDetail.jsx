@@ -49,9 +49,9 @@ export default function TicketDetail({ rec, reload }) {
             <div className="space-y-3 p-4 sm:p-5">
               <div className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700">{rec.description || "No description"}</div>
               {(rec.thread || []).map((t) => (
-                <div key={t.id} data-testid="ticket-thread-entry" className={`rounded-lg border p-3 text-sm ${t.internal ? "border-amber-200 bg-amber-50" : "border-slate-200 bg-white"}`}>
+                <div key={t.id} data-testid="ticket-thread-entry" className={`rounded-lg border p-3 text-sm ${t.internal ? "border-yellow-200 bg-yellow-50" : "border-slate-200 bg-white"}`}>
                   <div className="mb-1 flex items-center justify-between text-xs text-slate-500">
-                    <span className="font-semibold text-slate-700">{t.author}{t.internal && <span className="ml-2 inline-flex items-center gap-1 text-amber-700"><Lock className="h-3 w-3" />Internal note</span>}</span>
+                    <span className="font-semibold text-slate-700">{t.author}{t.internal && <span className="ml-2 inline-flex items-center gap-1 text-yellow-700"><Lock className="h-3 w-3" />Internal note</span>}</span>
                     <span>{fdatetime(t.at)}</span>
                   </div>
                   <p className="whitespace-pre-wrap text-slate-800">{t.message}</p>
@@ -62,9 +62,9 @@ export default function TicketDetail({ rec, reload }) {
                   <textarea data-testid="ticket-reply-input" rows={3} className={inputCls} value={msg} onChange={(e) => setMsg(e.target.value)} placeholder={internal ? "Internal note — never shown to customer" : "Write a reply…"} />
                   <div className="flex items-center justify-between">
                     {agent ? (
-                      <label className="flex items-center gap-2 text-xs text-slate-600"><input data-testid="ticket-internal-toggle" type="checkbox" className="accent-amber-600" checked={internal} onChange={(e) => setInternal(e.target.checked)} />Internal note</label>
+                      <label className="flex items-center gap-2 text-xs text-slate-600"><input data-testid="ticket-internal-toggle" type="checkbox" className="accent-yellow-600" checked={internal} onChange={(e) => setInternal(e.target.checked)} />Internal note</label>
                     ) : <span />}
-                    <Button size="sm" disabled={busy || !msg.trim()} onClick={() => act("reply", { message: msg, internal })} className="bg-slate-900" data-testid="ticket-reply-submit">Send</Button>
+                    <Button size="sm" disabled={busy || !msg.trim()} onClick={() => act("reply", { message: msg, internal })} className="bg-yellow-400 text-slate-900 hover:bg-yellow-300" data-testid="ticket-reply-submit">Send</Button>
                   </div>
                 </div>
               )}
@@ -85,7 +85,7 @@ export default function TicketDetail({ rec, reload }) {
             <Panel title="Customer satisfaction">
               <div className="flex gap-1 p-4" data-testid="ticket-csat">
                 {[1, 2, 3, 4, 5].map((n) => (
-                  <button key={n} data-testid={`csat-star-${n}`} onClick={() => act("rate", { rating: n })} className={n <= (rec.csat || 0) ? "text-amber-500" : "text-slate-300"}>
+                  <button key={n} data-testid={`csat-star-${n}`} onClick={() => act("rate", { rating: n })} className={n <= (rec.csat || 0) ? "text-yellow-500" : "text-slate-300"}>
                     <Star className="h-6 w-6 fill-current" />
                   </button>
                 ))}

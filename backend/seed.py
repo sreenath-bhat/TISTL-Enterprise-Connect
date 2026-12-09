@@ -1,11 +1,12 @@
 from datetime import date, datetime, timedelta, timezone
 
-from core import SYSTEM, TENANT, db, now
+from core import SYSTEM, tenant, db, now
 from logic import ACTIONS, SLA_HOURS, insert, move_stock, post_journal, record_payment
 
 LEDGER = [("1000", "Cash in Hand", "asset"), ("1010", "HDFC Bank Current A/c", "asset"), ("1100", "Accounts Receivable", "asset"),
           ("1200", "Inventory", "asset"), ("1300", "GST Input Credit", "asset"), ("2000", "Accounts Payable", "liability"),
-          ("2100", "GST Output Payable", "liability"), ("3000", "Owner's Capital", "equity"), ("4000", "Sales Revenue", "income"),
+          ("2100", "GST Output Payable", "liability"), ("2200", "Salaries Payable", "liability"),
+          ("2300", "Statutory Dues Payable (PF/ESI/PT/TDS)", "liability"), ("3000", "Owner's Capital", "equity"), ("4000", "Sales Revenue", "income"),
           ("4100", "Service Revenue", "income"), ("5000", "Cost of Goods Sold", "expense"), ("5100", "Purchases & Expenses", "expense"),
           ("5200", "Salaries & Wages", "expense"), ("5300", "Rent & Utilities", "expense")]
 
@@ -33,11 +34,11 @@ async def act(entity, doc, action, body=None):
 
 
 async def seed():
-    if await db.organizations.find_one({"tenant_id": TENANT}):
+    if await db.organizations.find_one({"tenant_id": tenant()}):
         return
     m = SYSTEM
     await db.organizations.insert_one({
-        "tenant_id": TENANT, "name": "Tricube InnoSoft Technologies LLP", "legal_name": "Tricube InnoSoft Technologies LLP", "gstin": "29AAKFT1234M1Z5",
+        "tenant_id": tenant(), "name": "Tricube InnoSoft Technologies LLP", "legal_name": "Tricube InnoSoft Technologies LLP", "gstin": "29AAKFT1234M1Z5",
         "pan": "AAKFT1234M", "state": "Karnataka", "city": "Bengaluru", "address": "4th Floor, Prestige Tech Park, Outer Ring Road, Bengaluru 560103",
         "timezone": "Asia/Kolkata", "currency": "INR", "fiscal_start": "04-01", "books_locked_until": "", "discount_approval_threshold": 10,
         "po_approval_threshold": 100000, "brand_color": "#D97706", "branches": ["Bengaluru HQ", "Mumbai Branch"], "plan": "Enterprise", "seat_limit": 50,

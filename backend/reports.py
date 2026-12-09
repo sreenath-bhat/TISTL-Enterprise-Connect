@@ -2,9 +2,8 @@ from datetime import date, datetime, timezone
 
 from fastapi import HTTPException
 
-from core import MODULE_ACCESS, TENANT, db, get_org, now, r2, today
+from core import MODULE_ACCESS, db, has_module, tenant, get_org, now, r2, today
 
-T = {"tenant_id": TENANT}
 TYPE_OF = {"1": "asset", "2": "liability", "3": "equity", "4": "income", "5": "expense"}
 
 
@@ -18,14 +17,14 @@ def _rng(q, field):
 
 
 async def _all(coll, flt=None, proj=None, sort=None):
-    cur = db[coll].find({**T, **(flt or {})}, {"_id": 0, **(proj or {})})
+    cur = db[coll].find({"tenant_id": tenant(), **(flt or {})}, {"_id": 0, **(proj or {})})
     if sort:
         cur = cur.sort(sort, -1)
     return await cur.to_list(5000)
 
 
 async def _balances(q):
-    match = {**T, "status": "posted", **_rng(q, "date")}
+    match = {"tenant_id": tenant(), "status": "posted", **_rng(q, "date")}
     rows = await db.journals.aggregate([
         {"$match": match}, {"$unwind": "$lines"},
         {"$group": {"_id": "$lines.account_code", "name": {"$first": "$lines.account_name"},
@@ -169,7 +168,7 @@ async def r_quotes(q):
 
 async def stock_summary():
     rows = await db.stock_movements.aggregate([
-        {"$match": T}, {"$group": {"_id": {"i": "$item_id", "w": "$warehouse_id"}, "sku": {"$first": "$sku"}, "item": {"$first": "$item_name"},
+        {"$match": {"tenant_id": tenant()}}, {"$group": {"_id": {"i": "$item_id", "w": "$warehouse_id"}, "sku": {"$first": "$sku"}, "item": {"$first": "$item_name"},
                                    "wh": {"$first": "$warehouse_name"}, "q": {"$sum": "$qty"}}}]).to_list(5000)
     reserved = {}
     for so in await _all("sales_orders", {"status": "confirmed"}):
@@ -273,13 +272,50 @@ async def r_csat(q):
 
 async def r_audit(q):
     out = [{"actor": a["actor"], "action": a["action"], "entity": a["entity"], "reference": a.get("detail", ""), "timestamp": a["at"][:19],
-            "result": a["result"]} for a in await db.audit_logs.find({**T, **_rng(q, "at")}, {"_id": 0}).sort("at", -1).to_list(2000)]
+            "result": a["result"]} for a in await db.audit_logs.find({"tenant_id": tenant(), **_rng(q, "at")}, {"_id": 0}).sort("at", -1).to_list(2000)]
     return ["actor", "action", "entity", "reference", "timestamp", "result"], out, []
+
+
+async def r_headcount(q):
+    out = [{"code": e.get("number"), "name": e["name"], "department": e.get("department_name", ""), "designation": e.get("designation", ""),
+            "manager": e.get("manager_name", ""), "joined": e.get("date_of_joining", ""), "ctc_annual": e.get("ctc_annual", 0), "rating": e.get("rating", ""),
+            "status": e["status"]} for e in await _all("employees", sort="created_at")]
+    return ["code", "name", "department", "designation", "manager", "joined", "ctc_annual", "rating", "status"], out, ["ctc_annual"]
+
+
+async def r_leaves(q):
+    out = [{"leave": l["number"], "employee": l["employee_name"], "type": l["leave_type"], "from": l["from_date"], "to": l["to_date"], "days": l["days"],
+            "status": l["status"]} for l in await _all("leave_requests", _rng(q, "from_date"), sort="from_date")]
+    return ["leave", "employee", "type", "from", "to", "days", "status"], out, ["days"]
+
+
+async def r_attendance(q):
+    out = [{"employee": a["employee_name"], "date": a["date"], "check_in": a.get("check_in", ""), "check_out": a.get("check_out", ""),
+            "hours": a.get("hours", 0), "status": a["status"]} for a in await _all("attendance", _rng(q, "date"), sort="date")]
+    return ["employee", "date", "check_in", "check_out", "hours", "status"], out, ["hours"]
+
+
+async def r_payroll(q):
+    out = [{"month": p["month"], "employee": p["employee_name"], "code": p.get("employee_code", ""), "gross": p["gross"], "deductions": p["total_deductions"],
+            "net_pay": p["net_pay"], "status": p["status"]} for p in await _all("payslips", sort="month")]
+    return ["month", "employee", "code", "gross", "deductions", "net_pay", "status"], out, ["gross", "deductions", "net_pay"]
+
+
+async def r_statutory(q):
+    out = [{"month": p["month"], "employee": p["employee_name"], "pan": p.get("pan", ""), "uan": p.get("uan", ""), "pf": p["pf"], "esi": p["esi"],
+            "professional_tax": p["professional_tax"], "tds": p["tds"]} for p in await _all("payslips", sort="month")]
+    return ["month", "employee", "pan", "uan", "pf", "esi", "professional_tax", "tds"], out, ["pf", "esi", "professional_tax", "tds"]
+
+
+async def r_appraisals(q):
+    out = [{"appraisal": a["number"], "employee": a["employee_name"], "cycle": a["cycle"], "self_rating": a.get("self_rating", ""),
+            "manager_rating": a.get("manager_rating", ""), "status": a["status"]} for a in await _all("appraisals", sort="created_at")]
+    return ["appraisal", "employee", "cycle", "self_rating", "manager_rating", "status"], out, []
 
 
 async def r_users(q):
     out = [{"user": u.get("name"), "email": u.get("email"), "role": u.get("role"), "status": u.get("status", "active"), "last_login": (u.get("last_login") or "")[:19]}
-           for u in await db.users.find({}, {"_id": 0}).to_list(1000)]
+           for u in await db.users.find({"tenant_id": tenant()}, {"_id": 0}).to_list(1000)]
     return ["user", "email", "role", "status", "last_login"], out, []
 
 
@@ -297,6 +333,9 @@ CATALOG = [
     ("R-045", "Project status", "projects", r_projects), ("R-047", "Timesheet register", "projects", r_timesheets),
     ("R-050", "Unbilled time", "projects", r_unbilled),
     ("R-052", "Ticket register", "support", r_tickets), ("R-053", "SLA compliance", "support", r_sla), ("R-056", "Customer satisfaction", "support", r_csat),
+    ("R-060", "Headcount register", "hr", r_headcount), ("R-061", "Leave register", "hr", r_leaves),
+    ("R-062", "Attendance register", "hr", r_attendance), ("R-063", "Payroll register", "hr", r_payroll),
+    ("R-064", "Statutory deductions (PF/ESI/PT/TDS)", "hr", r_statutory), ("R-065", "Appraisal ratings", "hr", r_appraisals),
     ("R-074", "User access register", "admin", r_users), ("R-075", "Audit trail", "admin", r_audit),
 ]
 MANAGER_ONLY = {"R-047", "R-050", "R-045"}
@@ -305,7 +344,7 @@ MANAGER_ONLY = {"R-047", "R-050", "R-045"}
 def allowed(member, module, rid=""):
     if rid in MANAGER_ONLY and member["role"] == "member":
         return False
-    return member["role"] in MODULE_ACCESS[module]
+    return has_module(member, module)
 
 
 def catalog_for(member):
@@ -328,7 +367,7 @@ async def run_report(rid, member, q):
 async def dashboard(member):
     role = member["role"]
     out = {"role": role}
-    if role in MODULE_ACCESS["crm"] | {"finance"}:
+    if has_module(member, "crm") or (role == "finance" and "crm" in member["plan_modules"]):
         deals = await _all("deals")
         open_d = [d for d in deals if d["stage"] not in ("closed_won", "closed_lost")]
         out["pipeline_value"] = r2(sum(d["amount"] for d in open_d))
@@ -341,7 +380,7 @@ async def dashboard(member):
         conv = sum(1 for l in leads if l["status"] == "converted")
         out["lead_conversion"] = r2(conv * 100 / len(leads)) if leads else None
         out["open_leads"] = sum(1 for l in leads if l["status"] in ("new", "qualified"))
-    if role in MODULE_ACCESS["finance"]:
+    if has_module(member, "finance"):
         rows = await _balances({})
         out["revenue"] = r2(sum(r["cr"] - r["dr"] for r in rows if r["_id"].startswith("4")))
         out["expenses"] = r2(sum(r["dr"] - r["cr"] for r in rows if r["_id"].startswith("5")))
@@ -359,22 +398,26 @@ async def dashboard(member):
             if i["balance"] > 0:
                 b = _bucket(i.get("due_date"))
                 out["aging"][b] = r2(out["aging"].get(b, 0) + i["balance"])
-    if role in MODULE_ACCESS["inventory"]:
+    if has_module(member, "inventory"):
         ss = await stock_summary()
         out["stock_value"] = r2(sum(s["value"] for s in ss))
         out["low_stock"] = sum(1 for s in ss if s["available"] <= s["reorder_level"])
-    if role in MODULE_ACCESS["support"]:
+    if has_module(member, "support"):
         tk = await _all("tickets")
         open_t = [t for t in tk if t["status"] in ("open", "pending")]
         out["open_tickets"] = len(open_t)
         out["breached_tickets"] = sum(1 for t in open_t if sla_state(t) == "breached")
         done = [t for t in tk if t.get("resolved_at")]
         out["sla_compliance"] = r2(sum(1 for t in done if sla_state(t) == "met") * 100 / len(done)) if done else None
-    if role in {"admin", "operations"}:
-        out["active_projects"] = await db.projects.count_documents({**T, "status": "active"})
-        out["pending_timesheets"] = await db.timesheets.count_documents({**T, "status": "submitted"})
-    out["my_open_tasks"] = await db.tasks.count_documents({**T, "assignee_id": member["user_id"], "status": {"$ne": "done"}})
+    if role in {"admin", "operations"} and "projects" in member["plan_modules"]:
+        out["active_projects"] = await db.projects.count_documents({"tenant_id": tenant(), "status": "active"})
+        out["pending_timesheets"] = await db.timesheets.count_documents({"tenant_id": tenant(), "status": "submitted"})
+    if has_module(member, "hr"):
+        out["headcount"] = await db.employees.count_documents({"tenant_id": tenant(), "status": "active"})
+        out["pending_leaves"] = await db.leave_requests.count_documents({"tenant_id": tenant(), "status": "pending"})
+        out["present_today"] = await db.attendance.count_documents({"tenant_id": tenant(), "date": today()})
+    out["my_open_tasks"] = await db.tasks.count_documents({"tenant_id": tenant(), "assignee_id": member["user_id"], "status": {"$ne": "done"}})
     flt = {} if role == "admin" else {"approver_role": role}
-    out["pending_approvals"] = await db.approvals.count_documents({**T, "status": "pending", **flt})
-    out["recent_activity"] = await db.audit_logs.find(T if role == "admin" else {**T, "actor_id": member["user_id"]}, {"_id": 0}).sort("at", -1).to_list(8)
+    out["pending_approvals"] = await db.approvals.count_documents({"tenant_id": tenant(), "status": "pending", **flt})
+    out["recent_activity"] = await db.audit_logs.find({"tenant_id": tenant()} if role == "admin" else {"tenant_id": tenant(), "actor_id": member["user_id"]}, {"_id": 0}).sort("at", -1).to_list(8)
     return out

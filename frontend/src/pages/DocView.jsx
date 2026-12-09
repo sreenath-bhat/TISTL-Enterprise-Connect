@@ -95,7 +95,7 @@ export default function DocView({ entity, rec, reload }) {
         {rec.notes && <p className="border-t border-slate-100 p-5 text-sm text-slate-600">{rec.notes}</p>}
       </Panel>
       {links.length > 0 && (
-        <div className="no-print flex flex-wrap gap-2">{links.map(([k, e, l]) => <Link key={k} to={`/app/${e}/${rec[k]}`} data-testid={`doc-link-${e}`} className="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs text-slate-700 hover:border-amber-500">{l} →</Link>)}</div>
+        <div className="no-print flex flex-wrap gap-2">{links.map(([k, e, l]) => <Link key={k} to={`/app/${e}/${rec[k]}`} data-testid={`doc-link-${e}`} className="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs text-slate-700 hover:border-yellow-500">{l} →</Link>)}</div>
       )}
       {pays.data?.items?.length > 0 && (
         <Panel title="Payments" className="no-print">

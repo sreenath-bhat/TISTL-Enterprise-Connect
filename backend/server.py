@@ -11,7 +11,8 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 load_dotenv(Path(__file__).parent / ".env")
 
-from fastapi import APIRouter, Body, Depends, FastAPI, Header, HTTPException, Request  # noqa: E402
+from fastapi import APIRouter, Body, Depends, FastAPI, File, Form, Header, HTTPException, Request, Response, UploadFile  # noqa: E402
+from starlette.concurrency import run_in_threadpool  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 from pymongo import ASCENDING, DESCENDING, IndexModel  # noqa: E402
 from starlette.middleware.cors import CORSMiddleware  # noqa: E402
@@ -22,9 +23,11 @@ try:
 except ModuleNotFoundError:
     from clerk_auth import clerk_router
 
-from core import (IN_ENV, MODULE_ACCESS, RANK, RETIRED_ROLES, ROLES, TENANT, audit, client, current_member, db,  # noqa: E402
-                  effective_role, get_org, now, require_role)
-from logic import (ACTIONS, ENTITIES, FILTERS, PROTECTED, apply_decision, fail, get_doc, insert, move_stock, prepare,  # noqa: E402
+from core import (ALL_MODULES, DEMO_TENANT, IN_ENV, MODULE_ACCESS, RANK, RETIRED_ROLES, ROLES, tenant, audit, client, current_member, db,  # noqa: E402
+                  effective_role, get_org, has_module, new_id, now, require_role, require_super, seats_used, set_tenant)
+import hr  # noqa: E402
+import storage  # noqa: E402
+from logic import (access, can_read, entity_or_404, ACTIONS, ENTITIES, FILTERS, PROTECTED, apply_decision, fail, get_doc, insert, move_stock, prepare,  # noqa: E402
                    record_payment, roles_for, save)
 import reports  # noqa: E402
 from seed import seed  # noqa: E402
@@ -60,20 +63,6 @@ def redact(entity: str, doc, member: dict):
     return doc
 
 
-def entity_or_404(entity: str):
-    if entity not in ENTITIES:
-        raise HTTPException(404, "Unknown resource")
-    return ENTITIES[entity]
-
-
-def access(entity: str, member: dict, write=False) -> dict:
-    e = entity_or_404(entity)
-    read_roles, write_roles = roles_for(entity)
-    if member["role"] not in (write_roles if write else read_roles):
-        raise HTTPException(403, "You don't have access to this module")
-    return {"created_by": member["user_id"]} if member["role"] in e.get("own", set()) else {}
-
-
 @api.get("/")
 async def root():
     return {"app": "Enterprise Connect", "status": "ok"}
@@ -82,16 +71,18 @@ async def root():
 @api.get("/me")
 async def me(member: dict = Depends(current_member)):
     org = await get_org()
-    modules = [m for m, roles in MODULE_ACCESS.items() if member["role"] in roles]
-    perms = {e: {"read": member["role"] in roles_for(e)[0], "write": member["role"] in roles_for(e)[1]} for e in ENTITIES}
-    return {"user": member, "modules": modules, "permissions": perms, "organization": org}
+    modules = [m for m in MODULE_ACCESS if has_module(member, m)]
+    perms = {e: {"read": can_read(e, member), "write": can_read(e, member) and member["role"] in roles_for(e)[1] and not member["read_only"],
+                 "create": not ENTITIES[e].get("create") or member["role"] in ENTITIES[e]["create"]} for e in ENTITIES}
+    emp = await db.employees.find_one({"tenant_id": tenant(), "email": member.get("email") or "__none__"}, {"_id": 0, "id": 1, "name": 1})
+    return {"user": member, "modules": modules, "permissions": perms, "organization": org, "employee": emp}
 
 
 @api.get("/v1/{entity}")
 async def list_records(entity: str, request: Request, member: dict = Depends(current_member)):
     scope = access(entity, member)
     q = dict(request.query_params)
-    flt = {"tenant_id": TENANT, **scope}
+    flt = {"tenant_id": tenant(), **({"$and": [scope]} if scope else {})}
     if q.get("status"):
         flt["status"] = {"$in": q["status"].split(",")}
     for f in FILTERS & q.keys():
@@ -116,13 +107,13 @@ async def list_records(entity: str, request: Request, member: dict = Depends(cur
 
 @api.post("/v1/payments", status_code=201)
 async def create_payment(body: dict = Body(...), idempotency_key: str = Header(None), member: dict = Depends(current_member)):
-    access("payments", member, write=True)
+    access("payments", member, write=True, create=True)
     return await record_payment(body, member, idempotency_key)
 
 
 @api.post("/v1/{entity}", status_code=201)
 async def create_record(entity: str, body: dict = Body(...), member: dict = Depends(current_member)):
-    access(entity, member, write=True)
+    access(entity, member, write=True, create=True)
     if ENTITIES[entity].get("readonly"):
         raise HTTPException(405, "Records are created by business actions")
     return await insert(entity, body, member)
@@ -131,7 +122,7 @@ async def create_record(entity: str, body: dict = Body(...), member: dict = Depe
 @api.get("/v1/{entity}/{rid}")
 async def get_record(entity: str, rid: str, member: dict = Depends(current_member)):
     doc = await get_doc(entity, rid, access(entity, member))
-    history = await db.audit_logs.find({"tenant_id": TENANT, "record_id": rid}, {"_id": 0}).sort("at", -1).to_list(50)
+    history = await db.audit_logs.find({"tenant_id": tenant(), "record_id": rid}, {"_id": 0}).sort("at", -1).to_list(50)
     return redact(entity, {**doc, "_history": history}, member)
 
 
@@ -148,6 +139,10 @@ async def update_record(entity: str, rid: str, body: dict = Body(...), member: d
     changes = {k: v for k, v in body.items() if k not in PROTECTED}
     if entity == "timesheets" and member["role"] == "member":
         changes.pop("rate", None)
+    if entity == "employees" and member["role"] not in hr.HR_ADMIN:
+        changes = {k: v for k, v in changes.items() if k in hr.SELF_EDIT}
+    if entity in {"attendance", "employee_documents"} and member["role"] not in hr.HR_ADMIN:
+        raise HTTPException(403, "Only HR can edit these records")
     if e.get("status_editable") and body.get("status") and member["role"] not in e.get("own", set()):
         changes["status"] = body["status"]
     if entity == "sales_orders" and doc.get("invoice_id"):
@@ -175,7 +170,7 @@ async def run_action(entity: str, rid: str, action: str, body: dict = Body(defau
 # ---------- Approvals ----------
 @api.get("/approvals")
 async def list_approvals(status: str = "pending", member: dict = Depends(current_member)):
-    flt = {"tenant_id": TENANT, "status": status}
+    flt = {"tenant_id": tenant(), "status": status}
     if member["role"] != "admin":
         flt["$or"] = [{"approver_role": member["role"]}, {"requested_by": member["user_id"]}]
     return await db.approvals.find(flt, {"_id": 0}).sort("created_at", -1).to_list(200)
@@ -189,7 +184,7 @@ class Decision(BaseModel):
 async def decide(aid: str, decision: str, body: Decision, member: dict = Depends(current_member)):
     if decision not in {"approve", "reject"}:
         raise HTTPException(404, "Unknown decision")
-    ap = await db.approvals.find_one({"id": aid, "tenant_id": TENANT}, {"_id": 0})
+    ap = await db.approvals.find_one({"id": aid, "tenant_id": tenant()}, {"_id": 0})
     if not ap:
         raise HTTPException(404, "Not found")
     if member["role"] not in {"admin", ap["approver_role"]}:
@@ -268,11 +263,11 @@ async def search(q: str, member: dict = Depends(current_member)):
     if len(q.strip()) < 2:
         return out
     rx = {"$regex": re.escape(q), "$options": "i"}
-    for entity in ["leads", "accounts", "deals", "quotes", "invoices", "items", "projects", "tickets", "vendors"]:
-        if member["role"] not in roles_for(entity)[0]:
+    for entity in ["leads", "accounts", "deals", "quotes", "invoices", "items", "projects", "tickets", "vendors", "employees"]:
+        if not can_read(entity, member):
             continue
-        scope = {"created_by": member["user_id"]} if member["role"] in ENTITIES[entity].get("own", set()) else {}
-        flt = {"tenant_id": TENANT, **scope, "$or": [{f: rx} for f in ENTITIES[entity]["search"]]}
+        scope = access(entity, member)
+        flt = {"tenant_id": tenant(), **({"$and": [scope]} if scope else {}), "$or": [{f: rx} for f in ENTITIES[entity]["search"]]}
         for d in await db[entity].find(flt, {"_id": 0, "id": 1, "number": 1, "name": 1, "subject": 1, "account_name": 1, "status": 1}).limit(5).to_list(5):
             out.append({"entity": entity, "id": d["id"], "title": d.get("name") or d.get("subject") or d.get("number"),
                         "subtitle": " · ".join(x for x in [d.get("number"), d.get("account_name"), d.get("status")] if x)})
@@ -300,21 +295,25 @@ async def org_patch(body: dict = Body(...), member: dict = Depends(require_role(
                     raise ValueError
     except (TypeError, ValueError):
         raise HTTPException(422, "Approval thresholds must be valid non-negative numbers (discount ≤ 100%)")
-    await db.organizations.update_one({"tenant_id": TENANT}, {"$set": {**changes, "updated_at": now()}})
-    await audit(member, "configure", "organizations", TENANT, ", ".join(changes))
+    await db.organizations.update_one({"tenant_id": tenant()}, {"$set": {**changes, "updated_at": now()}})
+    await audit(member, "configure", "organizations", tenant(), ", ".join(changes))
     return await get_org()
 
 
 @api.get("/users")
 async def list_users(admin: dict = Depends(require_role("admin"))):
-    people = await db.users.find(IN_ENV, {"_id": 0}).to_list(1000)
-    return {"roles": [r for r in ROLES if RANK[r] <= RANK[admin["role"]]],
+    people = await db.users.find({**IN_ENV, "tenant_id": tenant()}, {"_id": 0}).to_list(1000)
+    org = await get_org()
+    sub = org.get("subscription") or {}
+    invites = await db.invites.find({"tenant_id": tenant(), "status": "pending"}, {"_id": 0}).to_list(500)
+    return {"roles": [r for r in ROLES if RANK[r] <= RANK[admin["role"]]], "invites": invites,
+            "seats": {"used": await seats_used(tenant()), "pending": len(invites), "limit": sub.get("max_users", 0), "plan": sub.get("plan_name", "")},
             "users": [{**p, "role": effective_role(p.get("role"))} for p in people]}
 
 
 @api.get("/users/directory")
 async def directory(member: dict = Depends(current_member)):
-    return await db.users.find({**IN_ENV, "status": {"$ne": "revoked"}}, {"_id": 0, "user_id": 1, "name": 1, "role": 1}).to_list(1000)
+    return await db.users.find({**IN_ENV, "tenant_id": tenant(), "status": {"$ne": "revoked"}}, {"_id": 0, "user_id": 1, "name": 1, "role": 1}).to_list(1000)
 
 
 class RoleIn(BaseModel):
@@ -322,11 +321,11 @@ class RoleIn(BaseModel):
 
 
 async def _admin_guard(user_id: str, keep_admin: bool):
-    target = await db.users.find_one({"user_id": user_id, **IN_ENV}, {"_id": 0})
+    target = await db.users.find_one({"user_id": user_id, "tenant_id": tenant(), **IN_ENV}, {"_id": 0})
     if target is None:
         raise HTTPException(404, "Not found")
     if (effective_role(target.get("role")) == "admin" and not keep_admin
-            and await db.users.count_documents({"role": "admin", "status": {"$ne": "revoked"}, **IN_ENV}) <= 1):
+            and await db.users.count_documents({"role": "admin", "tenant_id": tenant(), "status": {"$ne": "revoked"}, **IN_ENV}) <= 1):
         raise HTTPException(409, "Keep at least one admin")
     return target
 
@@ -336,7 +335,7 @@ async def set_role(user_id: str, body: RoleIn, admin: dict = Depends(require_rol
     if body.role not in ROLES or RANK[body.role] > RANK[admin["role"]]:
         raise HTTPException(403, "Not allowed")
     await _admin_guard(user_id, body.role == "admin")
-    await db.users.update_one({"user_id": user_id}, {"$set": {"role": body.role}})
+    await db.users.update_one({"user_id": user_id, "tenant_id": tenant()}, {"$set": {"role": body.role}})
     await audit(admin, "set_role", "users", user_id, body.role)
     return {"user_id": user_id, "role": body.role}
 
@@ -348,11 +347,18 @@ async def user_status(user_id: str, action: str, admin: dict = Depends(require_r
     if user_id == admin["user_id"]:
         raise HTTPException(409, "You cannot revoke yourself")
     await _admin_guard(user_id, action == "restore")
-    await db.users.update_one({"user_id": user_id}, {"$set": {"status": "revoked" if action == "revoke" else "active"}})
+    if action == "restore":
+        org = await get_org()
+        limit = (org.get("subscription") or {}).get("max_users", 0)
+        if limit and await seats_used(tenant()) >= limit:
+            raise HTTPException(409, "User limit for your plan is reached")
+    await db.users.update_one({"user_id": user_id, "tenant_id": tenant()}, {"$set": {"status": "revoked" if action == "revoke" else "active"}})
     await audit(admin, action, "users", user_id)
     return {"ok": True}
 
 
+from platform_api import router as platform_router  # noqa: E402
+app.include_router(platform_router)
 app.include_router(api)
 app.include_router(clerk_router)
 app.add_middleware(CORSMiddleware, allow_credentials=False, allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
@@ -366,9 +372,16 @@ async def startup():
         await db.users.update_many({"role": old}, {"$set": {"role": new}})
     app.state.index_task = asyncio.create_task(ensure_indexes())
     try:
+        set_tenant(DEMO_TENANT)
         await seed()
+        from seed_hr import seed_platform
+        await seed_platform()
     except Exception as exc:
         log.exception("seed failed: %s", exc)
+    try:
+        await run_in_threadpool(storage.init_storage)
+    except Exception as exc:
+        log.error("storage init failed: %s", exc)
 
 
 @app.on_event("shutdown")

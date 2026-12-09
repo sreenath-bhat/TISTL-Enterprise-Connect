@@ -28,7 +28,7 @@ function LineRow({ l, i, items, set, remove, computed }) {
     const it = items.find((x) => x.id === id);
     set(i, it ? { item_id: id, sku: it.sku, description: it.name, hsn: it.hsn, rate: it.price, gst_rate: it.gst_rate } : { item_id: "" });
   };
-  const cell = "rounded border border-slate-200 px-2 py-1.5 text-sm outline-none focus:border-amber-500 w-full";
+  const cell = "rounded border border-slate-200 px-2 py-1.5 text-sm outline-none focus:border-yellow-500 w-full";
   return (
     <tr className="border-b border-slate-100 align-top">
       <td className="p-2 min-w-[220px]">
@@ -97,7 +97,7 @@ export default function DocEditor() {
     <form onSubmit={save} className="space-y-6">
       <PageHeader eyebrow={id ? doc.number : "New document"} title={`${id ? "Edit" : "New"} ${cfg.singular.toLowerCase()}`}>
         <Button type="button" variant="outline" onClick={() => nav(-1)} data-testid="doc-cancel-button">Cancel</Button>
-        <Button type="submit" disabled={busy} className="bg-slate-900 hover:bg-slate-800" data-testid="doc-save-button">{busy ? "Saving…" : "Save draft"}</Button>
+        <Button type="submit" disabled={busy} className="bg-yellow-400 text-slate-900 hover:bg-yellow-300" data-testid="doc-save-button">{busy ? "Saving…" : "Save draft"}</Button>
       </PageHeader>
       <Panel title="Header">
         <div className="grid gap-4 p-4 sm:grid-cols-2 lg:grid-cols-4 sm:p-5">

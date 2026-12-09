@@ -21,7 +21,7 @@ export const label = (s) => (s || "").toString().replace(/_/g, " ").replace(/\b\
 
 const TONES = {
   green: "bg-emerald-50 text-emerald-700 border-emerald-200",
-  amber: "bg-amber-50 text-amber-700 border-amber-200",
+  amber: "bg-yellow-50 text-yellow-700 border-yellow-200",
   red: "bg-red-50 text-red-700 border-red-200",
   blue: "bg-sky-50 text-sky-700 border-sky-200",
   slate: "bg-slate-100 text-slate-600 border-slate-200",
@@ -32,6 +32,7 @@ const STATUS_TONE = {
   fulfilled: "green", received: "green", accepted: "dark", billed: "dark", invoiced: "dark", active: "green", published: "green", met: "green",
   pending_approval: "amber", pending: "amber", submitted: "amber", partially_paid: "amber", partially_received: "amber", qualified: "blue",
   in_progress: "blue", review: "amber", on_track: "blue", confirmed: "blue", open: "blue",
+  expired: "red", suspended: "red", absent: "red", finalized: "dark", final: "dark", present: "green", completed: "green", half_day: "amber", manager_review: "amber", self_review: "blue",
   rejected: "red", lost: "red", closed_lost: "red", revoked: "red", breached: "red", urgent: "red", high: "amber",
 };
 export const tone = (s) => TONES[STATUS_TONE[s] || "slate"];

@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException
 
-from core import TENANT, audit, db, get_org, new_id, next_number, now, r2, today
+from core import tenant, audit, db, get_org, new_id, next_number, now, r2, today
 
 DOC_ENTITIES = {"quotes", "invoices", "bills", "purchase_orders", "sales_orders"}
 LINE_KEYS = ("item_id", "sku", "description", "hsn", "qty", "rate", "discount_pct", "gst_rate", "received_qty", "billed_qty")
@@ -41,7 +41,7 @@ ENTITIES = {
     "kb_articles": dict(module="support", required=["title", "body"], search=["title", "category"], read={"member", "sales"}, status="published"),
 }
 FILTERS = {"account_id", "project_id", "deal_id", "invoice_id", "item_id", "warehouse_id", "vendor_id", "stage", "type", "priority",
-           "category", "user_id", "source", "direction", "billable", "assignee_id", "bill_id", "sales_order_id", "quote_id"}
+           "category", "user_id", "source", "direction", "billable", "assignee_id", "employee_id", "department_id", "run_id", "leave_type", "doc_type", "month", "cycle", "manager_id", "bill_id", "sales_order_id", "quote_id"}
 PROTECTED = {"id", "_id", "tenant_id", "number", "status", "version", "created_at", "created_by", "updated_at", "subtotal", "tax_total",
              "total", "cgst", "sgst", "igst", "amount_paid", "balance", "journal_id", "thread", "user_id", "user_name"}
 STAGES = {"qualification": 20, "needs_analysis": 40, "proposal": 60, "negotiation": 80}
@@ -90,7 +90,7 @@ def compute_doc(doc: dict, org_state: str):
 async def _name_of(coll: str, rid):
     if not rid:
         return ""
-    d = await db[coll].find_one({"id": rid, "tenant_id": TENANT}, {"_id": 0, "name": 1})
+    d = await db[coll].find_one({"id": rid, "tenant_id": tenant()}, {"_id": 0, "name": 1})
     if not d:
         fail(422, f"Linked {coll[:-1]} not found")
     return d["name"]
@@ -118,7 +118,7 @@ async def prepare(entity: str, doc: dict, member: dict, creating: bool):
         doc.setdefault("score", 10)
         doc["consent"] = bool(doc.get("consent"))
         if doc.get("email"):
-            dup = await db.leads.find_one({"tenant_id": TENANT, "email": doc["email"].lower()}, {"_id": 0, "number": 1})
+            dup = await db.leads.find_one({"tenant_id": tenant(), "email": doc["email"].lower()}, {"_id": 0, "number": 1})
             doc["email"] = doc["email"].lower()
             doc["duplicate_of"] = dup["number"] if dup else None
         if not doc.get("owner_id"):
@@ -140,7 +140,7 @@ async def prepare(entity: str, doc: dict, member: dict, creating: bool):
         doc["hours"], doc["billable"] = h, bool(doc.get("billable", True))
         doc.setdefault("rate", 0)
         uid = doc.get("user_id") or member["user_id"]
-        rows = await db.timesheets.find({"tenant_id": TENANT, "user_id": uid, "date": doc["date"], "id": {"$ne": doc.get("id")}},
+        rows = await db.timesheets.find({"tenant_id": tenant(), "user_id": uid, "date": doc["date"], "id": {"$ne": doc.get("id")}},
                                         {"_id": 0, "hours": 1}).to_list(100)
         doc["overlap_flag"] = sum(x["hours"] for x in rows) + h > 12
     if entity == "journals":
@@ -150,6 +150,9 @@ async def prepare(entity: str, doc: dict, member: dict, creating: bool):
                          "debit": r2(l.get("debit")), "credit": r2(l.get("credit"))} for l in doc.get("lines") or []]
         doc["total_debit"] = r2(sum(l["debit"] for l in doc["lines"]))
         doc["total_credit"] = r2(sum(l["credit"] for l in doc["lines"]))
+    if ENTITIES[entity]["module"] == "hr":
+        from hr import prepare_hr
+        await prepare_hr(entity, doc, member, creating)
 
 
 async def _round_robin():
@@ -178,7 +181,7 @@ async def insert(entity: str, data: dict, member: dict, status: str = None) -> d
     for f in e.get("required", []):
         if doc.get(f) in (None, "", []):
             fail(422, f"{f.replace('_', ' ').capitalize()} is required")
-    doc.update(id=new_id(), tenant_id=TENANT, status=status or e.get("status", "active"), version=1, created_at=now(),
+    doc.update(id=new_id(), tenant_id=tenant(), status=status or e.get("status", "active"), version=1, created_at=now(),
                created_by=member["user_id"], created_by_name=member.get("name", ""))
     if entity == "timesheets" and not doc.get("user_id"):
         doc["user_id"], doc["user_name"] = member["user_id"], member.get("name", "")
@@ -189,11 +192,14 @@ async def insert(entity: str, data: dict, member: dict, status: str = None) -> d
     await db[entity].insert_one(doc)
     doc.pop("_id", None)
     await audit(member, "create", entity, doc["id"], doc.get("number", doc.get("name", "")))
+    if entity == "payroll_runs":
+        from hr import after_create
+        await after_create(entity, doc, member)
     return doc
 
 
 async def get_doc(entity: str, rid: str, scope: dict = None) -> dict:
-    d = await db[entity].find_one({"id": rid, "tenant_id": TENANT, **(scope or {})}, {"_id": 0})
+    d = await db[entity].find_one({"id": rid, "tenant_id": tenant(), **(scope or {})}, {"_id": 0})
     if not d:
         fail(404, "Record not found")
     return d
@@ -213,7 +219,7 @@ async def save(entity: str, doc: dict, member: dict, action: str, fields: dict):
 # ---------- Approvals ----------
 async def request_approval(entity: str, doc: dict, member: dict, title: str, amount: float, reason: str, approver_role: str):
     await db.approvals.insert_one({
-        "id": new_id(), "tenant_id": TENANT, "entity": entity, "record_id": doc["id"], "record_number": doc.get("number", ""),
+        "id": new_id(), "tenant_id": tenant(), "entity": entity, "record_id": doc["id"], "record_number": doc.get("number", ""),
         "title": title, "amount": amount, "reason": reason, "approver_role": approver_role, "status": "pending",
         "requested_by": member["user_id"], "requested_by_name": member.get("name", ""), "created_at": now()})
 
@@ -240,7 +246,7 @@ async def _post(date, memo, lines, reference, source, member, existing=None):
         fail(422, f"Books are locked up to {org['books_locked_until']}; posting to a closed period is not allowed")
     if existing:
         return await save("journals", existing, member, "post", {"status": "posted", "posted_at": now(), "posted_by": member.get("name", "")})
-    doc = {"id": new_id(), "tenant_id": TENANT, "number": await next_number("JV"), "date": date, "memo": memo, "lines": lines,
+    doc = {"id": new_id(), "tenant_id": tenant(), "number": await next_number("JV"), "date": date, "memo": memo, "lines": lines,
            "reference": reference, "source": source, "status": "posted", "total_debit": dr, "total_credit": cr, "version": 1,
            "created_at": now(), "created_by": member["user_id"], "posted_by": member.get("name", ""), "posted_at": now()}
     await db.journals.insert_one(doc)
@@ -266,7 +272,7 @@ async def lead_convert(d, b, m):
     if d["status"] == "converted":
         fail(409, "Lead already converted")
     company = d.get("company") or d["name"]
-    acc = await db.accounts.find_one({"tenant_id": TENANT, "name": {"$regex": f"^{_re(company)}$", "$options": "i"}}, {"_id": 0})
+    acc = await db.accounts.find_one({"tenant_id": tenant(), "name": {"$regex": f"^{_re(company)}$", "$options": "i"}}, {"_id": 0})
     if acc and not b.get("use_existing") and not b.get("create_new"):
         fail(409, f"An account named '{acc['name']}' already exists. Confirm to link it or create a new one.")
     if not acc or b.get("create_new"):
@@ -345,7 +351,7 @@ async def quote_accept(d, b, m):
 
 async def stock_levels(item_id: str, warehouse_id: str) -> float:
     rows = await db.stock_movements.aggregate([
-        {"$match": {"tenant_id": TENANT, "item_id": item_id, "warehouse_id": warehouse_id}},
+        {"$match": {"tenant_id": tenant(), "item_id": item_id, "warehouse_id": warehouse_id}},
         {"$group": {"_id": None, "q": {"$sum": "$qty"}}}]).to_list(1)
     return r2(rows[0]["q"]) if rows else 0
 
@@ -356,7 +362,7 @@ async def move_stock(item_id, warehouse_id, qty, mtype, reference, member, unit_
     if qty < 0 and await stock_levels(item_id, warehouse_id) + qty < 0:
         fail(422, f"Insufficient stock for {item['sku']} in {wh['name']}")
     await db.stock_movements.insert_one({
-        "id": new_id(), "tenant_id": TENANT, "number": await next_number("MV"), "item_id": item_id, "sku": item["sku"], "item_name": item["name"],
+        "id": new_id(), "tenant_id": tenant(), "number": await next_number("MV"), "item_id": item_id, "sku": item["sku"], "item_name": item["name"],
         "warehouse_id": warehouse_id, "warehouse_name": wh["name"], "qty": r2(qty), "type": mtype, "reference": reference,
         "unit_cost": r2(unit_cost or item.get("cost", 0)), "date": today(), "created_at": now(), "created_by": member["user_id"], "status": "posted"})
 
@@ -488,7 +494,7 @@ async def bill_post(d, b, m):
 
 async def record_payment(body: dict, member: dict, idem_key: str = None) -> dict:
     if idem_key:
-        prior = await db.payments.find_one({"tenant_id": TENANT, "idempotency_key": idem_key}, {"_id": 0})
+        prior = await db.payments.find_one({"tenant_id": tenant(), "idempotency_key": idem_key}, {"_id": 0})
         if prior:
             return prior
     coll = "invoices" if body.get("invoice_id") else "bills"
@@ -512,7 +518,7 @@ async def record_payment(body: dict, member: dict, idem_key: str = None) -> dict
     except HTTPException:
         await db[coll].update_one({"id": d["id"]}, {"$set": prev, "$inc": {"version": 1}})
         raise
-    p = {"id": new_id(), "tenant_id": TENANT, "number": await next_number("RCPT" if coll == "invoices" else "PAY"),
+    p = {"id": new_id(), "tenant_id": tenant(), "number": await next_number("RCPT" if coll == "invoices" else "PAY"),
          "direction": "in" if coll == "invoices" else "out", "invoice_id": body.get("invoice_id"), "bill_id": body.get("bill_id"),
          "document_number": d["number"], "party_name": d.get("account_name") or d.get("vendor_name"), "amount": amt, "date": date,
          "mode": body.get("mode") or "bank_transfer", "reference": body.get("reference", ""), "journal_id": j["id"], "status": "posted",
@@ -565,7 +571,7 @@ async def ts_reject(d, b, m):
 
 
 async def project_bill(d, b, m):
-    rows = await db.timesheets.find({"tenant_id": TENANT, "project_id": d["id"], "status": "approved", "billable": True,
+    rows = await db.timesheets.find({"tenant_id": tenant(), "project_id": d["id"], "status": "approved", "billable": True,
                                      "invoice_id": None}, {"_id": 0}).to_list(1000)
     if not rows:
         fail(422, "No approved unbilled time on this project")
@@ -632,3 +638,30 @@ ACTIONS = {
     ("tickets", "reply"): ticket_reply, ("tickets", "resolve"): ticket_resolve, ("tickets", "reopen"): ticket_reopen, ("tickets", "rate"): ticket_rate,
     ("activities", "complete"): activity_complete,
 }
+
+
+def entity_or_404(entity: str):
+    if entity not in ENTITIES:
+        raise HTTPException(404, "Unknown resource")
+    return ENTITIES[entity]
+
+
+def access(entity: str, member: dict, write=False, create=False) -> dict:
+    e = entity_or_404(entity)
+    if e["module"] not in member["plan_modules"]:
+        raise HTTPException(403, "This module is not included in your subscription plan")
+    read_roles, write_roles = roles_for(entity)
+    if member["role"] not in (write_roles if write else read_roles) or (create and e.get("create") and member["role"] not in e["create"]):
+        raise HTTPException(403, "You don't have access to this module")
+    if write and member["read_only"]:
+        raise HTTPException(403, "Your subscription has expired. The workspace is read-only until the plan is renewed.")
+    if member["role"] not in e.get("own", set()):
+        return {}
+    own = {e.get("own_field", "created_by"): member.get(e.get("own_value", "user_id")) or "__none__"}
+    if e.get("team_field") and member.get("email"):
+        return {"$or": [own, {e["team_field"]: member["email"]}]}
+    return own
+
+
+def can_read(entity: str, member: dict) -> bool:
+    return ENTITIES[entity]["module"] in member["plan_modules"] and member["role"] in roles_for(entity)[0]

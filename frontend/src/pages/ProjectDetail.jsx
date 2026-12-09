@@ -45,7 +45,7 @@ export default function ProjectDetail({ rec, reload }) {
       <PageHeader eyebrow={`Project · ${rec.number}`} title={rec.name} subtitle={`${rec.account_name || "Internal"} · Manager ${rec.manager_name || "—"}`}>
         <StatusBadge value={rec.status} />
         {me.permissions.invoices?.write || ["admin", "operations"].includes(me.user.role) ? (
-          <Button size="sm" className="bg-amber-600 hover:bg-amber-700" onClick={bill} disabled={!unbilled.length} data-testid="project-bill-button">
+          <Button size="sm" className="bg-yellow-400 hover:bg-yellow-300 text-slate-900" onClick={bill} disabled={!unbilled.length} data-testid="project-bill-button">
             <Receipt className="mr-1.5 h-4 w-4" />Bill approved time ({unbilled.length})
           </Button>
         ) : null}

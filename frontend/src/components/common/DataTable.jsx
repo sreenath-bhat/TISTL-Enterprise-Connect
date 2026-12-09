@@ -18,7 +18,7 @@ export default function DataTable({ columns, rows, onRowClick, loading, empty = 
         <tbody>
           {rows.map((r, i) => (
             <tr key={r.id || i} data-testid={`${testid}-row-${i}`} onClick={() => onRowClick?.(r)}
-              className={`border-b border-slate-100 transition-colors hover:bg-amber-50/40 ${onRowClick ? "cursor-pointer" : ""}`}>
+              className={`border-b border-slate-100 transition-colors hover:bg-yellow-50/40 ${onRowClick ? "cursor-pointer" : ""}`}>
               {columns.map((c) => (
                 <td key={c.key} className={`px-3 py-2.5 sm:px-4 sm:py-3 text-slate-700 ${isRight(c) ? "text-right" : ""}`}><Cell col={c} row={r} /></td>
               ))}

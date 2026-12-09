@@ -28,7 +28,7 @@ export default function Settings() {
   return (
     <form onSubmit={save} className="space-y-6">
       <PageHeader eyebrow="Administration" title="Organization settings" subtitle={`Plan: ${me.organization?.plan} · ${me.organization?.seat_limit} seats · Tenant isolated`}>
-        <Button type="submit" disabled={busy} className="bg-slate-900" data-testid="settings-save-button">{busy ? "Saving…" : "Save changes"}</Button>
+        <Button type="submit" disabled={busy} className="bg-yellow-400 text-slate-900 hover:bg-yellow-300" data-testid="settings-save-button">{busy ? "Saving…" : "Save changes"}</Button>
       </PageHeader>
       {SECTIONS.map((s) => (
         <Panel key={s.title} title={s.title}>

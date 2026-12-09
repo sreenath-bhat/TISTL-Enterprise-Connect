@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { errMsg, useApi } from "@/lib/api";
 import { label } from "@/lib/format";
 
-export const inputCls = "w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm outline-none transition-colors focus:border-amber-500 focus:ring-2 focus:ring-amber-100";
+export const inputCls = "w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm outline-none transition-colors focus:border-yellow-500 focus:ring-2 focus:ring-yellow-100";
 
 export function RefSelect({ entity, value, onChange, testid, required, display = (o) => o.name || o.title || o.number }) {
   const { api } = useApi();
@@ -26,17 +26,21 @@ export function Field({ f, value, onChange, prefix }) {
   if (f.type === "checkbox")
     return (
       <label className="flex items-center gap-2 text-sm text-slate-700 sm:col-span-2">
-        <input data-testid={id} type="checkbox" className="h-4 w-4 accent-amber-600" checked={!!value} onChange={(e) => onChange(e.target.checked)} />
+        <input data-testid={id} type="checkbox" className="h-4 w-4 accent-yellow-600" checked={!!value} onChange={(e) => onChange(e.target.checked)} />
         {f.label || label(f.key)}
       </label>
     );
   let input;
-  if (f.type === "select")
+  if (f.type === "file")
+    input = <input data-testid={id} type="file" required={f.required} accept=".pdf,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt"
+      className="block w-full text-sm file:mr-3 file:rounded-md file:border-0 file:bg-yellow-400 file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-slate-900"
+      onChange={(e) => onChange(e.target.files?.[0] || null)} />;
+  else if (f.type === "select")
     input = (
       <select data-testid={id} className={inputCls} value={value ?? ""} required={f.required}
         onChange={(e) => onChange(f.number ? Number(e.target.value) : e.target.value)}>
         <option value="">Select…</option>
-        {f.options.map((o) => <option key={o} value={o}>{typeof o === "number" ? `${o}` : label(o)}</option>)}
+        {f.options.map((o) => <option key={o} value={o}>{f.display?.[o] || (typeof o === "number" ? `${o}` : label(o))}</option>)}
       </select>
     );
   else if (f.type === "ref") input = <RefSelect testid={id} entity={f.entity} value={value} onChange={onChange} required={f.required} />;
@@ -50,7 +54,7 @@ export function Field({ f, value, onChange, prefix }) {
     );
   return (
     <label className={`block space-y-1.5 ${f.type === "textarea" ? "sm:col-span-2" : ""}`}>
-      <span className="text-xs font-medium text-slate-600">{f.label || label(f.key)}{f.required && <span className="text-amber-600"> *</span>}</span>
+      <span className="text-xs font-medium text-slate-600">{f.label || label(f.key)}{f.required && <span className="text-yellow-600"> *</span>}</span>
       {input}
     </label>
   );
@@ -86,7 +90,7 @@ export default function FormDialog({ open, onOpenChange, title, fields, initial,
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)} data-testid={`${testid}-form-cancel`}>Cancel</Button>
-            <Button type="submit" disabled={busy} className="bg-slate-900 hover:bg-slate-800" data-testid={`${testid}-form-submit`}>{busy ? "Saving…" : "Save"}</Button>
+            <Button type="submit" disabled={busy} className="bg-yellow-400 text-slate-900 hover:bg-yellow-300" data-testid={`${testid}-form-submit`}>{busy ? "Saving…" : "Save"}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

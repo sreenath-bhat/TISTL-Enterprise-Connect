@@ -1,6 +1,9 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Pencil } from "lucide-react";
+import { ArrowLeft, FileDown, Pencil } from "lucide-react";
+import { openFile } from "@/lib/files";
+import PeoplePanel from "@/components/hr/PeoplePanel";
+import { PayrollRun, PayslipView } from "@/pages/Payroll";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import ActionBar from "@/components/common/ActionBar";
@@ -62,7 +65,7 @@ function FieldGrid({ rec }) {
       {Object.entries(REF_LINKS).filter(([k]) => rec[k]).map(([k, e]) => (
         <div key={k}>
           <dt className="text-xs font-medium uppercase tracking-wider text-slate-400">{label(k.replace("_id", ""))}</dt>
-          <dd className="mt-1 text-sm"><Link className="text-amber-700 underline-offset-2 hover:underline" data-testid={`link-${k}`} to={`/app/${e}/${rec[k]}`}>Open {label(e).replace(/s$/, "")}</Link></dd>
+          <dd className="mt-1 text-sm"><Link className="text-yellow-700 underline-offset-2 hover:underline" data-testid={`link-${k}`} to={`/app/${e}/${rec[k]}`}>Open {label(e).replace(/s$/, "")}</Link></dd>
         </div>
       ))}
     </dl>
@@ -79,7 +82,8 @@ function GenericDetail({ entity, rec, reload }) {
       <PageHeader eyebrow={`${cfg.singular}${rec.number ? ` · ${rec.number}` : ""}`} title={rec.name || rec.title || rec.subject || rec.memo || rec.number || rec.sku}>
         <StatusBadge value={rec.stage || rec.status} testid="record-status" />
         <ActionBar entity={entity} record={rec} actions={cfg.actions} onDone={reload} />
-        {me.permissions[entity]?.write && cfg.fields && !locked && (
+        {rec.file_id && <Button variant="outline" size="sm" onClick={() => openFile(api, rec.file_id)} data-testid="download-file-button"><FileDown className="mr-1.5 h-4 w-4" />Open {rec.filename || "file"}</Button>}
+        {me.permissions[entity]?.write && cfg.fields && !locked && (["admin", "hr"].includes(me.user.role) || cfg.module !== "hr" || entity === "leave_requests" || entity === "appraisals") && (
           <Button variant="outline" size="sm" onClick={() => setEdit(true)} data-testid="edit-record-button"><Pencil className="mr-1.5 h-4 w-4" />Edit</Button>
         )}
       </PageHeader>
@@ -89,6 +93,7 @@ function GenericDetail({ entity, rec, reload }) {
           <DataTable testid="journal-lines-table" rows={rec.lines} columns={[{ key: "account_code", label: "Code", mono: true }, { key: "account_name", label: "Account" }, { key: "debit", type: "inr" }, { key: "credit", type: "inr" }]} />
         </Panel>
       )}
+      {entity === "employees" && <PeoplePanel rec={rec} reload={reload} />}
       {(cfg.related || []).map((r) => <Related key={r.entity} rel={r} id={rec.id} />)}
       <History items={rec._history} />
       {cfg.fields && (
@@ -110,6 +115,8 @@ export default function RecordDetail() {
   if (DOC_ENTITIES.includes(entity)) body = <DocView entity={entity} rec={data} reload={reload} />;
   else if (entity === "tickets") body = <TicketDetail rec={data} reload={reload} />;
   else if (entity === "projects") body = <ProjectDetail rec={data} reload={reload} />;
+  else if (entity === "payroll_runs") body = <PayrollRun rec={data} reload={reload} />;
+  else if (entity === "payslips") body = <PayslipView slip={data} />;
   else body = <GenericDetail entity={entity} rec={data} reload={reload} />;
   return <>{back}{body}</>;
 }

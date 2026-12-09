@@ -12,7 +12,10 @@ export default function ActionBar({ entity, record, actions = [], onDone, extraF
   const [confirm, setConfirm] = useState(null);
   const canWrite = me?.permissions?.[entity]?.write;
   const manager = ["admin", "operations"].includes(me?.user.role);
-  const visible = actions.filter((a) => (!a.when || a.when(record)) && (!a.manager || manager));
+  const email = (me?.user.email || "").toLowerCase();
+  const approver = ["admin", "hr"].includes(me?.user.role) || (record.manager_email && record.manager_email === email && record.employee_email !== email);
+  const visible = actions.filter((a) => (!a.when || a.when(record)) && (!a.manager || manager) && (!a.approver || approver)
+    && (!a.self || record.employee_email === email || ["admin", "hr"].includes(me?.user.role)));
   if (!canWrite || !visible.length) return null;
 
   const run = async (a, body = {}, fromDialog = false) => {
@@ -34,7 +37,7 @@ export default function ActionBar({ entity, record, actions = [], onDone, extraF
     }
   };
   const click = (a) => {
-    if (a.prompt || extraFields[a.name]) return setPrompt(a);
+    if (a.prompt || a.fields || extraFields[a.name]) return setPrompt(a);
     if (a.confirm) return setConfirm(a);
     run(a).catch(() => {});
   };
@@ -42,13 +45,13 @@ export default function ActionBar({ entity, record, actions = [], onDone, extraF
     <div className="flex flex-wrap gap-2">
       {visible.map((a) => (
         <Button key={a.name} size="sm" data-testid={`action-${a.name}-button`} onClick={() => click(a)}
-          variant={a.primary ? "default" : a.danger ? "destructive" : "outline"} className={a.primary ? "bg-amber-600 hover:bg-amber-700 text-white" : ""}>
+          variant={a.primary ? "default" : a.danger ? "destructive" : "outline"} className={a.primary ? "bg-yellow-400 hover:bg-yellow-300 text-slate-900" : ""}>
           {a.label}
         </Button>
       ))}
       {prompt && (
         <FormDialog open={!!prompt} onOpenChange={(o) => !o && setPrompt(null)} title={prompt.label} testid={`action-${prompt.name}`}
-          fields={extraFields[prompt.name] || [{ ...prompt.prompt, required: true, type: prompt.prompt.type || "textarea" }]} onSubmit={(b) => run(prompt, b, true)} />
+          fields={extraFields[prompt.name] || prompt.fields || [{ ...prompt.prompt, required: true, type: prompt.prompt.type || "textarea" }]} onSubmit={(b) => run(prompt, b, true)} />
       )}
       <AlertDialog open={!!conflict} onOpenChange={(o) => !o && setConflict(null)}>
         <AlertDialogContent className="bg-white" data-testid="conflict-dialog">

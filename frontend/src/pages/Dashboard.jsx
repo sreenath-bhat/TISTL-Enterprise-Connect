@@ -5,12 +5,12 @@ import { ErrorNote, Loading, PageHeader, Panel, Stat } from "@/components/common
 import { useApi, useFetch } from "@/lib/api";
 import { compactInr, fdatetime, inr, label } from "@/lib/format";
 
-const COLORS = ["#0F172A", "#334155", "#64748B", "#D97706", "#059669"];
+const COLORS = ["#0F172A", "#FACC15", "#334155", "#CA8A04", "#64748B"];
 
 function Quick({ to, children, testid }) {
   return (
-    <Link to={to} data-testid={testid} className="group flex items-center justify-between rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700 transition-colors hover:border-amber-400 hover:text-slate-900">
-      {children}<ArrowUpRight className="h-4 w-4 text-slate-400 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-amber-600" />
+    <Link to={to} data-testid={testid} className="group flex items-center justify-between rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700 transition-colors hover:border-yellow-400 hover:text-slate-900">
+      {children}<ArrowUpRight className="h-4 w-4 text-slate-400 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-yellow-600" />
     </Link>
   );
 }
@@ -31,6 +31,7 @@ export default function Dashboard() {
     d.open_tickets !== undefined && { l: "Open tickets", v: d.open_tickets, h: `${d.breached_tickets} breached SLA`, t: "kpi-tickets" },
     d.lead_conversion !== undefined && { l: "Lead conversion", v: d.lead_conversion === null ? "N/A" : `${d.lead_conversion}%`, h: `${d.open_leads} open leads`, t: "kpi-lead-conversion" },
     d.active_projects !== undefined && { l: "Active projects", v: d.active_projects, h: `${d.pending_timesheets} timesheets to approve`, t: "kpi-projects" },
+    d.headcount !== undefined && { l: "Headcount", v: d.headcount, h: `${d.present_today} present today · ${d.pending_leaves} leave requests`, t: "kpi-headcount" },
     { l: "Pending approvals", v: d.pending_approvals, h: "Waiting on you", t: "kpi-approvals" },
   ].filter(Boolean);
   return (
@@ -49,7 +50,7 @@ export default function Dashboard() {
                   <XAxis dataKey="month" tick={{ fontSize: 11 }} />
                   <YAxis tickFormatter={compactInr} tick={{ fontSize: 11 }} width={70} />
                   <Tooltip formatter={(v) => inr(v)} />
-                  <Bar dataKey="revenue" fill="#0F172A" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="revenue" fill="#EAB308" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
