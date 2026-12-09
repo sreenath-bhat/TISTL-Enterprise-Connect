@@ -1,0 +1,107 @@
+import { Link, useNavigate } from "react-router-dom";
+import { Pencil, Printer } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import ActionBar from "@/components/common/ActionBar";
+import DataTable from "@/components/common/DataTable";
+import { PageHeader, Panel, StatusBadge } from "@/components/common/ui";
+import { RESOURCES } from "@/config/resources";
+import { useApi, useFetch } from "@/lib/api";
+import { fdate, inr } from "@/lib/format";
+import { Totals } from "@/pages/DocEditor";
+import { History } from "@/pages/RecordDetail";
+
+const EDITABLE = { quotes: ["draft", "rejected"], invoices: ["draft"], bills: ["draft"], purchase_orders: ["draft", "rejected"], sales_orders: ["confirmed"] };
+const wh = [{ key: "warehouse_id", type: "ref", entity: "warehouses", label: "Warehouse", required: true }];
+const pay = [{ key: "amount", type: "number", required: true, label: "Amount (₹)" }, { key: "date", type: "date", label: "Payment date" },
+  { key: "mode", type: "select", options: ["neft", "rtgs", "upi", "cheque", "cash", "card"] }, { key: "reference", label: "UTR / reference" }];
+
+const ACTIONS = {
+  quotes: [{ name: "submit", label: "Submit for approval", primary: true, when: (r) => ["draft", "rejected"].includes(r.status) },
+    { name: "accept", label: "Customer accepted", primary: true, when: (r) => r.status === "approved" },
+    { name: "revise", label: "Revise", when: (r) => ["approved", "rejected"].includes(r.status), confirm: "Create a new revision as draft?" }],
+  sales_orders: [{ name: "fulfill", label: "Pick, pack & ship", primary: true, when: (r) => r.status === "confirmed" },
+    { name: "invoice", label: "Create invoice", when: (r) => !r.invoice_id }],
+  purchase_orders: [{ name: "submit", label: "Submit for approval", primary: true, when: (r) => ["draft", "rejected"].includes(r.status) },
+    { name: "receive", label: "Goods receipt", primary: true, when: (r) => ["approved", "partially_received"].includes(r.status) },
+    { name: "bill", label: "Create vendor bill", when: (r) => ["received", "partially_received"].includes(r.status) && !r.bill_id }],
+  invoices: [{ name: "post", label: "Post to ledger", primary: true, when: (r) => r.status === "draft", confirm: "Posting is final: the invoice becomes immutable and a journal is created." }],
+  bills: [{ name: "post", label: "Post to ledger", primary: true, when: (r) => r.status === "draft", confirm: "Posting is final and creates an Accounts Payable journal." }],
+};
+
+function PaymentButton({ entity, rec, reload }) {
+  const { api, me } = useApi();
+  if (!me.permissions.payments?.write || !["posted", "partially_paid"].includes(rec.status)) return null;
+  const key = entity === "invoices" ? "invoice_id" : "bill_id";
+  const extra = { pay: pay.map((f) => (f.key === "amount" ? { ...f, default: rec.balance } : f)) };
+  return (
+    <ActionBar entity="payments" record={rec} extraFields={extra} actions={[{ name: "pay", label: entity === "invoices" ? "Record receipt" : "Record payment", primary: true }]}
+      onDone={reload} runOverride={async (b) => { await api.post("/v1/payments", { ...b, [key]: rec.id }, { headers: { "Idempotency-Key": `${rec.id}-${Date.now()}` } }); toast.success("Payment recorded"); }} />
+  );
+}
+
+export default function DocView({ entity, rec, reload }) {
+  const cfg = RESOURCES[entity];
+  const nav = useNavigate();
+  const { me } = useApi();
+  const pays = useFetch(["invoices", "bills"].includes(entity) ? `/v1/payments?${entity === "invoices" ? "invoice_id" : "bill_id"}=${rec.id}` : null, [rec.version]);
+  const canEdit = me.permissions[entity]?.write && EDITABLE[entity].includes(rec.status);
+  const receiveFields = rec.lines?.map((l, i) => ({ key: String(i), type: "number", label: `${l.sku || l.description} — pending ${l.qty - (l.received_qty || 0)}`,
+    default: l.qty - (l.received_qty || 0) }));
+  const extra = { fulfill: rec.warehouse_id ? undefined : wh, accept: wh.map((f) => ({ ...f, required: false, label: "Ship-from warehouse (optional)" })),
+    receive: [...(rec.warehouse_id ? [] : wh), ...(receiveFields || [])] };
+  const party = rec.account_name || rec.vendor_name;
+  const links = [["quote_id", "quotes", rec.quote_number || "Quote"], ["sales_order_id", "sales_orders", "Sales order"], ["invoice_id", "invoices", "Invoice"],
+    ["bill_id", "bills", "Vendor bill"], ["purchase_order_id", "purchase_orders", "Purchase order"], ["deal_id", "deals", "Deal"], ["project_id", "projects", "Project"]].filter(([k]) => rec[k]);
+  return (
+    <>
+      <PageHeader eyebrow={cfg.singular} title={`${rec.number}${rec.revision > 1 ? ` · Rev ${rec.revision}` : ""}`}>
+        <StatusBadge value={rec.status} testid="doc-status" />
+        <div className="no-print flex flex-wrap gap-2">
+          <ActionBar entity={entity} record={rec} actions={ACTIONS[entity]} onDone={reload}
+            extraFields={Object.fromEntries(Object.entries(extra).filter(([, v]) => v))} transform={{ receive: (b) => {
+              const { warehouse_id, ...q } = b; return { warehouse_id, quantities: q };
+            } }} />
+          <PaymentButton entity={entity} rec={rec} reload={reload} />
+          {canEdit && <Button size="sm" variant="outline" data-testid="doc-edit-button" onClick={() => nav(`/app/${entity}/${rec.id}/edit`)}><Pencil className="mr-1.5 h-4 w-4" />Edit</Button>}
+          <Button size="sm" variant="outline" data-testid="doc-print-button" onClick={() => window.print()}><Printer className="mr-1.5 h-4 w-4" />Print / PDF</Button>
+        </div>
+      </PageHeader>
+      <Panel className="print-area" testid="doc-sheet">
+        <div className="grid gap-6 border-b border-slate-100 p-5 sm:grid-cols-3 sm:p-6">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">From</p>
+            <p className="mt-1 font-semibold text-slate-900">{me.organization?.name}</p>
+            <p className="text-xs text-slate-500">{me.organization?.address}</p>
+            <p className="font-num text-xs text-slate-500">GSTIN {me.organization?.gstin}</p>
+          </div>
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">{rec.vendor_name ? "Vendor" : "Bill to"}</p>
+            <p className="mt-1 font-semibold text-slate-900" data-testid="doc-party">{party}</p>
+            <p className="text-xs text-slate-500">Place of supply: {rec.place_of_supply} ({rec.supply_type === "intra" ? "CGST+SGST" : "IGST"})</p>
+          </div>
+          <div className="space-y-1 text-sm sm:text-right">
+            <p><span className="text-slate-400">Date </span>{fdate(rec.date)}</p>
+            {rec.due_date && <p><span className="text-slate-400">Due </span>{fdate(rec.due_date)}</p>}
+            {rec.valid_until && <p><span className="text-slate-400">Valid until </span>{fdate(rec.valid_until)}</p>}
+            {rec.balance !== undefined && ["invoices", "bills"].includes(entity) && <p className="font-num font-semibold" data-testid="doc-balance">Outstanding {inr(rec.balance)}</p>}
+          </div>
+        </div>
+        <DataTable testid="doc-lines-table" rows={rec.lines} columns={[{ key: "description", label: "Item" }, { key: "hsn", label: "HSN/SAC", mono: true },
+          { key: "qty", type: "num" }, ...(entity === "purchase_orders" ? [{ key: "received_qty", label: "Received", type: "num" }] : []), { key: "rate", type: "inr" },
+          { key: "discount_pct", label: "Disc %", type: "num" }, { key: "taxable", type: "inr" }, { key: "gst_rate", label: "GST %", type: "num" }, { key: "tax", label: "GST", type: "inr" }, { key: "amount", type: "inr" }]} />
+        <Totals t={rec} intra={rec.supply_type === "intra"} />
+        {rec.notes && <p className="border-t border-slate-100 p-5 text-sm text-slate-600">{rec.notes}</p>}
+      </Panel>
+      {links.length > 0 && (
+        <div className="no-print flex flex-wrap gap-2">{links.map(([k, e, l]) => <Link key={k} to={`/app/${e}/${rec[k]}`} data-testid={`doc-link-${e}`} className="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs text-slate-700 hover:border-amber-500">{l} →</Link>)}</div>
+      )}
+      {pays.data?.items?.length > 0 && (
+        <Panel title="Payments" className="no-print">
+          <DataTable testid="doc-payments-table" rows={pays.data.items} columns={RESOURCES.payments.columns} />
+        </Panel>
+      )}
+      <div className="no-print"><History items={rec._history} /></div>
+    </>
+  );
+}

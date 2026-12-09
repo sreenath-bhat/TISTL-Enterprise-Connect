@@ -1,0 +1,95 @@
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { errMsg, useApi } from "@/lib/api";
+import { label } from "@/lib/format";
+
+export const inputCls = "w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm outline-none transition-colors focus:border-amber-500 focus:ring-2 focus:ring-amber-100";
+
+export function RefSelect({ entity, value, onChange, testid, required, display = (o) => o.name || o.title || o.number }) {
+  const { api } = useApi();
+  const [opts, setOpts] = useState([]);
+  useEffect(() => {
+    api.get(`/v1/${entity}?limit=500&sort=name`).then((r) => setOpts(r.data.items)).catch(() => setOpts([]));
+  }, [api, entity]);
+  return (
+    <select data-testid={testid} className={inputCls} value={value || ""} required={required} onChange={(e) => onChange(e.target.value || null)}>
+      <option value="">Select…</option>
+      {opts.map((o) => <option key={o.id} value={o.id}>{display(o)}</option>)}
+    </select>
+  );
+}
+
+export function Field({ f, value, onChange, prefix }) {
+  const id = `${prefix}-${f.key.replace(/_/g, "-")}-input`;
+  if (f.type === "checkbox")
+    return (
+      <label className="flex items-center gap-2 text-sm text-slate-700 sm:col-span-2">
+        <input data-testid={id} type="checkbox" className="h-4 w-4 accent-amber-600" checked={!!value} onChange={(e) => onChange(e.target.checked)} />
+        {f.label || label(f.key)}
+      </label>
+    );
+  let input;
+  if (f.type === "select")
+    input = (
+      <select data-testid={id} className={inputCls} value={value ?? ""} required={f.required}
+        onChange={(e) => onChange(f.number ? Number(e.target.value) : e.target.value)}>
+        <option value="">Select…</option>
+        {f.options.map((o) => <option key={o} value={o}>{typeof o === "number" ? `${o}` : label(o)}</option>)}
+      </select>
+    );
+  else if (f.type === "ref") input = <RefSelect testid={id} entity={f.entity} value={value} onChange={onChange} required={f.required} />;
+  else if (f.type === "textarea")
+    input = <textarea data-testid={id} rows={4} className={inputCls} value={value ?? ""} required={f.required} onChange={(e) => onChange(e.target.value)} />;
+  else
+    input = (
+      <input data-testid={id} className={inputCls} type={f.type === "number" ? "number" : f.type || "text"} step="any" value={value ?? ""}
+        required={f.required} pattern={f.pattern} title={f.pattern ? "Format: 29ABCDE1234F1Z5" : undefined}
+        onChange={(e) => onChange(f.type === "number" ? (e.target.value === "" ? "" : Number(e.target.value)) : e.target.value)} />
+    );
+  return (
+    <label className={`block space-y-1.5 ${f.type === "textarea" ? "sm:col-span-2" : ""}`}>
+      <span className="text-xs font-medium text-slate-600">{f.label || label(f.key)}{f.required && <span className="text-amber-600"> *</span>}</span>
+      {input}
+    </label>
+  );
+}
+
+export default function FormDialog({ open, onOpenChange, title, fields, initial, onSubmit, testid = "record" }) {
+  const [form, setForm] = useState({});
+  const [busy, setBusy] = useState(false);
+  const { me } = useApi();
+  useEffect(() => {
+    if (open) setForm(initial || Object.fromEntries(fields.filter((f) => f.default !== undefined).map((f) => [f.key, f.default])));
+  }, [open, initial, fields]);
+  const visible = fields.filter((f) => !f.roles || f.roles.includes(me?.user.role));
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await onSubmit(form);
+      onOpenChange(false);
+    } catch (err) {
+      toast.error(errMsg(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl bg-white" data-testid={`${testid}-form-dialog`}>
+        <DialogHeader><DialogTitle>{title}</DialogTitle></DialogHeader>
+        <form onSubmit={submit} className="space-y-5">
+          <div className="grid gap-4 sm:grid-cols-2">
+            {visible.map((f) => <Field key={f.key} f={f} prefix={testid} value={form[f.key]} onChange={(v) => setForm((s) => ({ ...s, [f.key]: v }))} />)}
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)} data-testid={`${testid}-form-cancel`}>Cancel</Button>
+            <Button type="submit" disabled={busy} className="bg-slate-900 hover:bg-slate-800" data-testid={`${testid}-form-submit`}>{busy ? "Saving…" : "Save"}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

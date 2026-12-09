@@ -1,0 +1,158 @@
+{
+  "project_name": "Enterprise Connect (TISTL)",
+  "app_archetype": "High-Density Enterprise SaaS & Operating System (Indian GST/INR First)",
+  "design_vision": "Old-Money Executive Precision meets High-Throughput Cloud ERP. Clean architectural slate, tactile micro-elevations, crisp tabular grids, and fluid mobile drawer conversions without template clutter.",
+  "theme": {
+    "default_mode": "light",
+    "support_mode": "both",
+    "rationale": "Enterprise finance, GST invoicing, tax registers, and stock ledgers demand maximum clarity on standard monitors and mobile tablets. Dark mode offered for late-night executive approvals."
+  },
+  "typography": {
+    "heading_font": "Plus Jakarta Sans, -apple-system, BlinkMacSystemFont, sans-serif",
+    "body_font": "Inter, -apple-system, BlinkMacSystemFont, sans-serif",
+    "tabular_numbers_font": "JetBrains Mono, Menlo, monospace",
+    "rules": {
+      "H1": "text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100",
+      "H2": "text-xl sm:text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100",
+      "H3": "text-lg sm:text-xl font-medium tracking-tight text-slate-800 dark:text-slate-200",
+      "H4": "text-sm sm:text-base font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400",
+      "body": "text-sm leading-relaxed text-slate-700 dark:text-slate-300",
+      "caption": "text-xs font-medium text-slate-500 dark:text-slate-400",
+      "currency_stat": "font-mono font-bold tracking-tight"
+    }
+  },
+  "colors": {
+    "palette_name": "Deep Slate & Imperial Saffron Accent",
+    "primary": "#0F172A",
+    "primary_hover": "#1E293B",
+    "primary_foreground": "#FFFFFF",
+    "accent_brand": "#D97706",
+    "accent_brand_subtle": "#FEF3C7",
+    "gst_indicator": "#059669",
+    "destructive": "#DC2626",
+    "background_light": "#F8FAFC",
+    "surface_card_light": "#FFFFFF",
+    "border_light": "#E2E8F0",
+    "background_dark": "#0B0F19",
+    "surface_card_dark": "#111827",
+    "border_dark": "#1F2937",
+    "forbidden_colors": [
+      "#7351B7",
+      "#1B93A4"
+    ]
+  },
+  "layout_and_navigation": {
+    "shell_structure": "Collapsible Global App Launcher Sidebar (Left) + Top Command Header with Multi-Tenant Switcher, Approval Counter & Profile + Breadcrumb Action Bar + Responsive Dynamic Viewports",
+    "sidebar": {
+      "desktop_width": "w-64 shrink-0 transition-all duration-200 ease-in-out",
+      "collapsed_width": "w-16",
+      "mobile_mode": "Slide-out backdrop sheet modal with touch swipe and bottom-tab navigation for primary 4 modules (Dashboard, CRM, Finance, Approvals)",
+      "modules": [
+        "Executive Dashboard",
+        "CRM & Sales",
+        "Finance & GST Accounting",
+        "Inventory & Procurement",
+        "Projects & Timesheets",
+        "Service Desk & SLAs",
+        "Approval Inbox",
+        "Reports & Audit Log",
+        "Admin & Settings"
+      ]
+    },
+    "header": {
+      "style": "sticky top-0 z-40 h-14 border-b bg-white/90 backdrop-blur-md dark:bg-slate-900/90 flex items-center justify-between px-4 sm:px-6",
+      "controls": [
+        "Tenant/Branch Selector (e.g., TISTL Bangalore HQ, Mumbai Branch)",
+        "Global Quick Search (Ctrl/Cmd + K)",
+        "Quick Create Action (+) button (Lead, Quote, Invoice, Ticket, Journal)",
+        "Approval Inbox Badge counter (Pending GST filings, POs)",
+        "User Profile & Org Settings Drawer"
+      ]
+    },
+    "content_spacing": "p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto"
+  },
+  "data_density_and_bento_strategy": {
+    "dashboard_mode": "High-Density Grid (Mode B) with 4-column metric band and 2:1 Split data charts",
+    "data_table_rules": {
+      "padding": "px-3 py-2.5 sm:px-4 sm:py-3",
+      "row_hover": "hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors",
+      "headers": "sticky top-0 bg-slate-50 dark:bg-slate-900 text-xs font-semibold uppercase tracking-wider text-slate-500 border-b",
+      "numbers_alignment": "text-right font-mono text-sm",
+      "status_badges": "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium border"
+    },
+    "kanban_board_rules": {
+      "columns": "flex gap-4 overflow-x-auto pb-4 snap-x",
+      "card_style": "bg-white dark:bg-slate-800 p-3.5 rounded-lg border border-slate-200 dark:border-slate-700 shadow-sm hover:shadow transition-shadow cursor-grab active:cursor-grabbing"
+    }
+  },
+  "india_first_fintech_specs": {
+    "currency_symbol": "₹",
+    "gst_rates": [
+      "0%",
+      "5%",
+      "12%",
+      "18%",
+      "28%"
+    ],
+    "gst_breakdown": [
+      "CGST",
+      "SGST",
+      "IGST"
+    ],
+    "hsn_sac_support": "Mandatory column in quotation, invoice line items, and item catalog",
+    "pan_gstin_validation": "Format format regex: 2 digits state code + 10 digits PAN + 1 entity num + 'Z' + 1 checksum",
+    "financial_year_filter": "FY 2025-26, FY 2026-27 (April - March cycle)"
+  },
+  "image_urls": {
+    "user_avatars": [
+      {
+        "role": "CEO / Executive Director (Rajesh Menon)",
+        "url": "https://images.unsplash.com/photo-1778692258270-bc0e80e975c0?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDQ2NDF8MHwxfHNlYXJjaHwyfHxpbmRpYW4lMjBidXNpbmVzcyUyMGV4ZWN1dGl2ZSUyMHByb2Zlc3Npb25hbHxlbnwwfHx8fDE3OTY4MTM0MDd8MA&ixlib=rb-4.1.0&q=85",
+        "category": "user_avatar_executive"
+      },
+      {
+        "role": "Head of Finance / CFO (Pooja Sharma)",
+        "url": "https://images.unsplash.com/photo-1637589267610-6c66fc2a086b?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDQ2NDF8MHwxfHNlYXJjaHwxfHxpbmRpYW4lMjBidXNpbmVzcyUyMGV4ZWN1dGl2ZSUyMHByb2Zlc3Npb25hbHxlbnwwfHx8fDE3OTY4MTM0MDd8MA&ixlib=rb-4.1.0&q=85",
+        "category": "user_avatar_finance"
+      },
+      {
+        "role": "VP Operations & Supply Chain (Vikram Malhotra)",
+        "url": "https://images.unsplash.com/photo-1632482150998-df2760232c90?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDQ2NDF8MHwxfHNlYXJjaHwzfHxpbmRpYW4lMjBidXNpbmVzcyUyMGV4ZWN1dGl2ZSUyMHByb2Zlc3Npb25hbHxlbnwwfHx8fDE3OTY4MTM0MDd8MA&ixlib=rb-4.1.0&q=85",
+        "category": "user_avatar_ops"
+      }
+    ],
+    "company_assets": [
+      {
+        "role": "TISTL Innovation Park / Headquarter Bangalore",
+        "url": "https://images.unsplash.com/photo-1621831337128-35676ca30868?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjAzMjV8MHwxfHNlYXJjaHwyfHxlbnRlcnByaXNlJTIwbW9kZXJuJTIwb2ZmaWNlJTIwYnVpbGRpbmclMjB0ZWNofGVufDB8fHx8MTc5NjgxMzQwN3ww&ixlib=rb-4.1.0&q=85",
+        "category": "org_location_thumbnail"
+      },
+      {
+        "role": "Modern Collaboration Floor",
+        "url": "https://images.unsplash.com/photo-1560264280-88b68371db39?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjAzMjV8MHwxfHNlYXJjaHwzfHxlbnRlcnByaXNlJTIwbW9kZXJuJTIwb2ZmaWNlJTIwYnVpbGRpbmclMjB0ZWNofGVufDB8fHx8MTc5NjgxMzQwN3ww&ixlib=rb-4.1.0&q=85",
+        "category": "team_workspace_banner"
+      }
+    ]
+  },
+  "component_guidelines": {
+    "toast_notifications": "Use sonner with toast.success, toast.error, toast.info for GST calculations, invoice downloads, approval actions",
+    "modals_and_drawers": "Use Sheet/Dialog for detail panels (e.g. Lead Detail, Invoice Line Editor, Stock Item Inspector) ensuring mobile full-screen touch friendliness",
+    "charts": "Recharts for ARR trend, GST liability breakdown, Deal stage funnel, and Project burn rate",
+    "export_tooling": "CSV and PDF preview generation with clean printable stylesheets"
+  },
+  "instructions_to_main_agent": [
+    "Build the complete responsive enterprise suite using standard React .js and Lucide icons.",
+    "Implement navigation between all core modules: Executive Dashboard, CRM (Leads/Deals Kanban), Finance (Invoices/GST/Trial Balance), Inventory (Stock Ledger/Warehouses), Projects (Task Board/Timesheets), Service Desk (Tickets with SLA timers), Approval Inbox, Reports Catalogue, and Organization Settings.",
+    "Ensure every monetary figure displays in INR format (₹ Lakhs/Crores or formatted Indian comma notation: ₹12,50,000).",
+    "In Quotations and Invoices, show explicit GST calculation lines (IGST for inter-state or CGST+SGST for intra-state with auto-computed sums).",
+    "Provide interactive filtering, search, status switching, and modal creation forms across modules.",
+    "Ensure complete responsive mobile layout: top bar sticky, mobile navigation drawer/bottom navigation, tables with horizontal touch scrolling and card fallbacks.",
+    "All interactive buttons, inputs, tabs, search bars, and status pills MUST have explicit 'data-testid' attributes (e.g. data-testid='module-nav-finance', data-testid='create-invoice-button', data-testid='gstin-input')."
+  ],
+  "UNIVERSAL GUIDELINES FOR MAIN AGENT": {
+    "anti_slop_rule": "Avoid generic hollow placeholders. Fill realistic Indian business data (GSTINs, HSN codes, Mumbai/Bangalore warehouses, enterprise accounts like Infosys, Tata Consultancy, Reliance Retail).",
+    "contrast_rule": "DO NOT use transparent backgrounds for dropdowns, popovers, or sheets. Always apply solid background with border and backdrop-blur.",
+    "motion_rule": "Respect prefers-reduced-motion, use crisp specific transitions (opacity, transform 150-200ms ease-out).",
+    "data_test_id": "Mandatory on all clickable elements and KPI indicators."
+  }
+}
