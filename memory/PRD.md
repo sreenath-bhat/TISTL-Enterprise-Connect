@@ -40,3 +40,9 @@
 - P1: Workflow builder, payment collection for subscriptions, invite emails
 - P2: Super admin 'act as tenant' support view
 - P2: Native mobile app (Expo), customer self-service portal, Form 16 / PF ECR exports, AI insights
+
+## 2026-12-09 — PayU + iteration 6 fixes
+- PayU Hosted Checkout (billing.py): request hash fixed to 17 fields; failed callback verification no longer changes order status; callback redirects success only when apply_payment returns paid.
+- Reminders: IST-based day count matching banner; only marked sent when an email actually goes out (failed sends retried next run).
+- Form 16: standard deduction = min(gross, 75000); plural fix; TAN hint only for HR/admin. Payroll export buttons grouped.
+- PENDING: PAYU_KEY / PAYU_SALT not yet provided — real PayU checkout untested until added.

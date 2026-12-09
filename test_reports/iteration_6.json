@@ -1,0 +1,46 @@
+{
+  "summary": "Iteration 6 tested billing (Razorpay/PayU without real keys), invite/onboard emails, the expiry-reminder cron, the countdown banner, PF ECR/ESI exports and Form 16/TAN. Backend: the regression suite passes 99/99 (all 5 iteration-5 failures are now fixed). New HTTP suite test_iteration6_billing_statutory.py: 26/26 pass. New in-process unit suite test_iteration6_billing_unit.py: 11/13 pass; the 2 failures are real PayU defects. WORKING: GET /billing works for the admin (configured=false, providers=[], gst 18) and returns 403 for hr/finance/member/sales. /billing/order and /billing/payu/order return 503 'not configured'. The webhook returns 503. With dummy keys, the PayU callback accepts a correctly signed reverse hash. Renewal from old expiry+1 works for the same active plan, and renewal starts today for a different plan or an expired one. A tampered hash or amount gives payment=invalid and the order is marked failed. A failure status gives payment=failed. A wrong key or unknown txnid gives invalid. A duplicate callback is idempotent. Razorpay verify: a bad signature gives 400 and the order is marked failed; a correct HMAC renews; an unknown order gives 404. Invite to delivered@resend.dev gets email_status 'sent' with an email_id. Platform onboarding emails the admin (status 'sent'). Cron: no bearer or a wrong one gives 401. The secret gives {ok:true}. The same X-Webhook-Id gives duplicate:true. One reminder per tenant+expiry, even across a second run. PF ECR: 8 lines, 11 #~# fields, wages capped at 15000, EPF 1800, EPS 1250, diff 550. ESI: only gross<=21000 (Ravi 18000 -> 135/585) plus a TOTAL row. Draft run gives 409, unknown run 404, non-HR 403. Form 16: member gets their own data (an employee_id param is ignored), HR can pick anyone, invalid fy gives 422, and TAN saves and appears in Form 16. UI: the admin countdown banner '4 day(s) left' with Renew now leads to /app/billing. Billing stats and plan cards show, all 6 pay buttons are disabled and the notice shows. HR/member banners have no Renew link and nav-billing is hidden for HR. HR payroll detail downloads PF_ECR_2026-11.txt and ESI_Challan_2026-11.csv. The HR Form 16 employee picker works. Member Form 16 on mobile works, with an empty-year note. A member on /app/billing sees the 403 message.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/billing/payu/order (hash)", "issue": "Request hash has one extra empty field. The code joins key|txnid|amount|productinfo|firstname|email + [''] * 5 + [''] * 6 + salt, which makes 18 fields. The PayU spec is key|txnid|amount|productinfo|firstname|email|udf1|udf2|udf3|udf4|udf5||||||SALT, which is 17 fields (5 udf + 5 empty). Real PayU will reject every checkout with a checksum/hash mismatch. Fix: use [''] * 5 (udf1-5) + [''] * 5. Proven by test_order_request_hash_field_count.", "priority": "CRITICAL"},
+      {"endpoint": "POST /api/billing/payu/callback (poisoning / false success)", "issue": "The callback is unauthenticated. Anyone who knows a txnid can POST a bad hash, and the order flips from 'created' to 'failed'. When the genuine PayU success callback then arrives, apply_payment finds no 'created' doc, silently returns the existing doc, and the endpoint still redirects with payment=success. The customer has paid and sees 'Payment received', but the plan is NOT renewed. The same false success shows for any non-created order (for example one already failed). Fix: do not change status on verification failure (only log it). In the callback, check the result of apply_payment: if status != 'paid', redirect invalid. Also consider verifying with the PayU verify_payment API.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "billing.run_reminders", "issue": "The reminder is recorded and counted as 'sent' even when send_email returns None. A failed send is never retried. The days count is (expiry - UTC today), so the email says 3 days while the banner (IST ceil) says 4 days for the same expiry."},
+      {"endpoint": "billing.apply_payment audit", "issue": "Audit actor name is hard-coded as 'Razorpay' even for PayU payments."},
+      {"endpoint": "platform_api._invite", "issue": "asyncio.create_task(_send()) keeps no reference, so the task can be garbage-collected. Prefer BackgroundTasks."},
+      {"endpoint": "cron expiry-reminders on demo tenant", "issue": "Cron emails every admin of the tenant, including the real admin sreenath.bhat@tistl.in. The main agent's earlier manual run 'test-run-1' sent 2 emails, probably including that real address."},
+      {"endpoint": "GET /api/hr/payroll/{rid}/pf-ecr", "issue": "EPF wages are capped at 15000. Under the real EPFO ECR rules, EPF wages = actual basic (only EPS/EDLI are capped). This is consistent with the app's PF rule, but check whether that is intended. ESI IP number is always blank (esi_ip is not on payslips or employees)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Payroll run detail header", "issues": ["The 'ESI challan' button wraps onto a second row under the Finalized badge and PF ECR button at 1920px, so the alignment is uneven."]},
+      {"screen": "Form 16", "issues": ["'1 months paid' has a plural typo.", "Standard deduction shows 75,000 even when gross is below 75,000; it should show min(gross, 75000).", "TAN placeholder 'add in Organization settings' is shown to members, who cannot act on it."]},
+      {"screen": "Countdown banner", "issues": ["'N day(s) left' wording. The banner day count (IST ceil) differs from the reminder email (UTC floor) by 1."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iteration6_billing_unit.py", "/app/backend/tests/test_iteration6_billing_statutory.py", "/app/test_reports/pytest/iter6.xml", "/app/test_reports/pytest/regression_iter6.xml"],
+  "action_items": [
+    "Fix the PayU request hash: one fewer empty field (key|txnid|amount|productinfo|firstname|email|udf1..udf5|||||SALT, 5 empties after udf5)",
+    "PayU callback: do not mark an order failed on a bad hash, and redirect success only if apply_payment returned status 'paid'",
+    "run_reminders: only record and count a reminder after a successful send (or mark failure for retry); use the IST date for the days calculation",
+    "Form 16: standard deduction = min(gross, 75000); fix the 'months' plural",
+    "Optional: apply_payment audit name should come from the provider; keep a reference to the invite email task or use BackgroundTasks"
+  ],
+  "critical_code_review_comments": [
+    "billing.payu_order: hash field count is wrong (see critical)",
+    "billing.payu_callback + apply_payment: an unauthenticated status change to 'failed' plus a silent no-op returns success (see critical)",
+    "billing.create_order duplicates _priced logic (DRY)",
+    "billing.cron uses BackgroundTasks correctly (immediate ack); WEBHOOK_CRON_SECRET is compared with hmac.compare_digest. OK"
+  ],
+  "updated_files": ["/app/backend/tests/test_iteration6_billing_unit.py", "/app/backend/tests/test_iteration6_billing_statutory.py"],
+  "success_rate": {"backend": "98% (136/138: 99 regression + 26 HTTP + 11/13 unit; 2 failures are real PayU bugs)", "frontend": "100% of requested flows work (minor cosmetic issues)"},
+  "seed_data_creation": "None kept. Created and deleted by id: TEST billing_payments (payu txns and razorpay orders), invite to delivered@resend.dev (cancelled, then deleted), a TEST tenant 'TEST_Iter6 Co' (all docs with its tenant_id are deleted), user TEST_iter6_admin, reminders for the TEST tenant, cron_runs TEST_iter6_run1/2, draft payroll run 2031-04. The tistl-demo subscription was restored to Premium yearly 2026-04-01..2027-03-31 and the TAN was unset again. Some audit_logs rows remain (exports, configure TAN, subscription_paid). Emails were sent only to delivered@resend.dev and delivered+iter6@resend.dev.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "test_iteration6_billing_unit.py sets dummy PAYU/RAZORPAY env vars in-process, imports server and drives it with httpx.ASGITransport on ONE persistent event loop (motor binds to the first loop). It does not run the startup/seed. Run it with -n 0. It restores the demo subscription in a module fixture. In the HTTP suite, the cron test uses a TEST tenant with a fake admin delivered@resend.dev so the real admin of tistl-demo is never emailed; keep the demo expiry >7 days when running the cron. The finalized demo payroll run is 2026-11 (id 5dbfc240...). Payroll run detail route is /app/payroll_runs/<id>.",
+  "rca of the issue": "PayU hash: the request side wrote [''] * 5 + [''] * 6 as if udf1-5 + 6 empties, but the spec has 5 empties after udf5 (the '||||||' between udf5 and SALT is 6 pipes = 5 empty fields). The reverse hash is correct (status + 5 empties). Poisoning: verification failure writes status='failed' to the shared order doc, and apply_payment's guard {status:'created'} then turns a genuine success into a no-op, but the caller ignores the returned status."
+}

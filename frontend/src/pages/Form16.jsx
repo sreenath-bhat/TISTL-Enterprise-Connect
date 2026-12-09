@@ -36,9 +36,9 @@ export default function Form16() {
         <Panel className="print-area" testid="form16-sheet">
           <div className="grid gap-4 border-b border-slate-100 p-5 sm:grid-cols-2">
             <div><p className="text-xs uppercase tracking-wider text-slate-400">Employer (deductor)</p><p className="font-semibold">{data.employer.name}</p>
-              <p className="font-num text-xs text-slate-500">PAN {data.employer.pan || "—"} · TAN {data.employer.tan || "add in Organization settings"}</p><p className="text-xs text-slate-500">{data.employer.address}</p></div>
+              <p className="font-num text-xs text-slate-500">PAN {data.employer.pan || "—"} · TAN {data.employer.tan || (hr ? "add in Organization settings" : "—")}</p><p className="text-xs text-slate-500">{data.employer.address}</p></div>
             <div className="sm:text-right"><p className="text-xs uppercase tracking-wider text-slate-400">Employee (deductee)</p><p className="font-semibold" data-testid="form16-employee-name">{data.employee.name}</p>
-              <p className="font-num text-xs text-slate-500">PAN {data.employee.pan} · {data.employee.number}</p><p className="text-xs text-slate-500">FY {data.fy} · AY {data.assessment_year} · {data.months} months paid</p></div>
+              <p className="font-num text-xs text-slate-500">PAN {data.employee.pan} · {data.employee.number}</p><p className="text-xs text-slate-500">FY {data.fy} · AY {data.assessment_year} · {data.months} month{data.months === 1 ? "" : "s"} paid</p></div>
           </div>
           <div className="grid gap-6 p-5 lg:grid-cols-2">
             <div><p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">Part A — TDS deducted & deposited</p>

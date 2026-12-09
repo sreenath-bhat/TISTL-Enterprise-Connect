@@ -4,7 +4,7 @@ import hmac
 from decimal import Decimal, InvalidOperation
 import logging
 import os
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import razorpay
 from fastapi import APIRouter, BackgroundTasks, Depends, Form, Header, HTTPException, Request
@@ -91,7 +91,7 @@ async def payu_order(body: OrderIn, request: Request, member: dict = Depends(cur
                                           "plan_name": plan["name"], "cycle": body.cycle, "base_amount": base, "gst": r2(total - base), "amount": total,
                                           "amount_str": amount, "status": "created", "created_by": member["user_id"], "created_at": now()})
     cb = f"{app_url(request)}/api/billing/payu/callback"
-    h = _sha512("|".join([key, txnid, amount, info, first, email, *[""] * 5, *[""] * 6, salt]))
+    h = _sha512("|".join([key, txnid, amount, info, first, email, *[""] * 5, *[""] * 5, salt]))
     return {"action": os.environ["PAYU_PAYMENT_URL"], "fields": {"key": key, "txnid": txnid, "amount": amount, "productinfo": info, "firstname": first,
             "email": email, "phone": "9999999999", "surl": cb, "furl": cb, "hash": h, "service_provider": "payu_paisa"}, "org": org.get("name", "")}
 
@@ -110,13 +110,13 @@ async def payu_callback(request: Request, key: str = Form(""), txnid: str = Form
     except InvalidOperation:
         same_amount = False
     if not hmac.compare_digest(_sha512(raw), hash) or not same_amount:
-        await db.billing_payments.update_one({"order_id": txnid, "status": "created"}, {"$set": {"status": "failed", "failure": "verification"}})
+        log.warning("PayU callback verification failed for %s", txnid)
         return RedirectResponse(f"{base}/app/billing?payment=invalid", 303)
     if status.lower() != "success":
         await db.billing_payments.update_one({"order_id": txnid, "status": "created"}, {"$set": {"status": "failed", "payu_status": status}})
         return RedirectResponse(f"{base}/app/billing?payment=failed", 303)
-    await apply_payment(txnid, mihpayid, "payu")
-    return RedirectResponse(f"{base}/app/billing?payment=success", 303)
+    res = await apply_payment(txnid, mihpayid, "payu")
+    return RedirectResponse(f"{base}/app/billing?payment={'success' if res and res.get('status') == 'paid' else 'invalid'}", 303)
 
 
 @router.post("/billing/order")
@@ -152,7 +152,7 @@ async def apply_payment(order_id: str, payment_id: str, source: str):
     sub = await build_subscription(pay["plan_id"], pay["cycle"], start.isoformat())
     await db.organizations.update_one({"tenant_id": pay["tenant_id"]}, {"$set": {"subscription": sub, "plan": sub["plan_name"], "seat_limit": sub["max_users"]}})
     await db.billing_payments.update_one({"order_id": order_id}, {"$set": {"valid_from": sub["start_date"], "valid_until": sub["expiry_date"]}})
-    await audit({"user_id": "billing", "name": "Razorpay"}, "subscription_paid", "organizations", pay["tenant_id"],
+    await audit({"user_id": "billing", "name": "PayU" if source == "payu" else "Razorpay"}, "subscription_paid", "organizations", pay["tenant_id"],
                 f"{pay['plan_name']} {pay['cycle']} ₹{pay['amount']} until {sub['expiry_date']}")
     return await db.billing_payments.find_one({"order_id": order_id}, {"_id": 0})
 
@@ -195,21 +195,22 @@ async def webhook(request: Request, x_razorpay_signature: str = Header("")):
 
 # ---------- Expiry reminders (cron) ----------
 async def run_reminders(base_url: str, run_id: str):
-    today = date.today()
+    today = (datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)).date()
     sent = 0
     for org in await db.organizations.find({"status": "active", "subscription.expiry_date": {"$gte": today.isoformat(),
                                                                                              "$lte": (today + timedelta(days=7)).isoformat()}}, {"_id": 0}).to_list(5000):
         sub = org["subscription"]
         key = f"{org['tenant_id']}:{sub['expiry_date']}"
-        try:
-            await db.reminders.insert_one({"_id": key, "tenant_id": org["tenant_id"], "expiry_date": sub["expiry_date"], "run_id": run_id, "at": now()})
-        except Exception:
+        if await db.reminders.find_one({"_id": key, "status": "sent"}):
             continue
-        days = (date.fromisoformat(sub["expiry_date"]) - today).days
+        days = (date.fromisoformat(sub["expiry_date"]) - today).days + 1
+        ok = 0
         for u in await db.users.find({"tenant_id": org["tenant_id"], "role": "admin", "status": {"$ne": "revoked"}}, {"_id": 0, "email": 1}).to_list(50):
-            if u.get("email"):
-                await emailer.send_expiry_reminder(base_url, u["email"], org["name"], sub["plan_name"], sub["expiry_date"], days)
-                sent += 1
+            if u.get("email") and await emailer.send_expiry_reminder(base_url, u["email"], org["name"], sub["plan_name"], sub["expiry_date"], days):
+                ok += 1
+        sent += ok
+        await db.reminders.update_one({"_id": key}, {"$set": {"tenant_id": org["tenant_id"], "expiry_date": sub["expiry_date"], "run_id": run_id, "at": now(),
+                                                             "status": "sent" if ok else "failed"}}, upsert=True)
     log.info("expiry reminders run %s: %s emails", run_id, sent)
 
 

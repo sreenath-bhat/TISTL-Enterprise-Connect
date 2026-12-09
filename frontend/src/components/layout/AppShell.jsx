@@ -181,7 +181,7 @@ export default function AppShell() {
         </header>
         {!me.user.read_only && daysLeft(me.organization?.subscription?.expiry_date) !== null && daysLeft(me.organization?.subscription?.expiry_date) <= 7 && (
           <div className="no-print bg-yellow-400 px-4 py-2 text-center text-sm font-semibold text-slate-900" data-testid="subscription-countdown-banner">
-            {daysLeft(me.organization.subscription.expiry_date)} day(s) left on your {me.organization.subscription.plan_name} plan (expires {me.organization.subscription.expiry_date}).
+            {daysLeft(me.organization.subscription.expiry_date)} day{daysLeft(me.organization.subscription.expiry_date) === 1 ? "" : "s"} left on your {me.organization.subscription.plan_name} plan (expires {me.organization.subscription.expiry_date}).
             {me.user.role === "admin" && <Link to="/app/billing" className="ml-2 underline" data-testid="countdown-renew-link">Renew now</Link>}
           </div>
         )}

@@ -370,7 +370,7 @@ async def form16(fy: str, employee_id: str = "", member: dict = Depends(current_
             "tan": org.get("tan", ""), "address": org.get("address", "")},
             "employee": {k: emp.get(k, "") for k in ("name", "number", "pan", "designation", "email")}, "months": len(slips),
             "part_a": [{"quarter": q, "tds": v} for q, v in quarters.items()],
-            "part_b": {"gross_salary": gross, "standard_deduction": 75000 if gross else 0, "professional_tax": pt, "regime": "New (115BAC)",
+            "part_b": {"gross_salary": gross, "standard_deduction": min(gross, 75000), "professional_tax": pt, "regime": "New (115BAC)",
                        "taxable_income": r2(taxable), "tax_on_income": r2(hr.income_tax(taxable)), "tds_deducted": tds,
                        "pf_employee": r2(sum(s["pf"] for s in slips))}}
 
