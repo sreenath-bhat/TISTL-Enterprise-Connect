@@ -101,6 +101,9 @@ async def list_records(entity: str, request: Request, member: dict = Depends(cur
         raise HTTPException(422, "Invalid sort")
     total = await db[entity].count_documents(flt)
     items = await db[entity].find(flt, {"_id": 0}).sort(sort.lstrip("-"), -1 if sort.startswith("-") else 1).skip(skip).limit(limit).to_list(limit)
+    if entity == "tickets" and member["role"] == "member":
+        for t in items:
+            t["thread"] = [x for x in t.get("thread", []) if not x.get("internal")]
     return {"items": items, "total": total}
 
 
@@ -347,7 +350,7 @@ async def user_status(user_id: str, action: str, admin: dict = Depends(require_r
 
 app.include_router(api)
 app.include_router(clerk_router)
-app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
+app.add_middleware(CORSMiddleware, allow_credentials=False, allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
                    allow_methods=["*"], allow_headers=["*"])
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 
