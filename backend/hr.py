@@ -25,7 +25,7 @@ ENTITIES.update({
                        status="self_review", editable={"self_review"}, **mine),
     "employee_documents": dict(module="hr", required=["doc_type", "file_id"], search=["employee_name", "doc_type", "title"], write=HR_ADMIN | SELF,
                                status="active", own=SELF, own_field="employee_email", own_value="email"),
-    "hr_documents": dict(module="hr", required=["title", "category"], search=["title", "category"], read=SELF, status="published"),
+    "hr_documents": dict(module="hr", required=["title", "category"], search=["title", "category"], read=SELF, write=HR_ADMIN, status="published"),
     "payroll_runs": dict(module="hr", prefix="PR", required=["month"], search=["month", "number"], read={"finance"}, status="draft", editable=set()),
     "payslips": dict(module="hr", search=["employee_name", "month"], read={"finance"} | SELF, readonly=True, own=SELF, own_field="employee_email", own_value="email"),
 })
@@ -59,6 +59,10 @@ async def leave_balance(emp_id: str, year: str) -> dict:
 
 
 async def prepare_hr(entity, doc, member, creating):
+    if entity in {"employee_documents", "hr_documents"} and creating and doc.get("file_id") and member["role"] not in HR_ADMIN | {"system"}:
+        f = await db.files.find_one({"id": doc["file_id"], "tenant_id": tenant()}, {"_id": 0, "uploaded_by": 1})
+        if not f or f["uploaded_by"] != member["user_id"]:
+            fail(403, "You can only attach files you uploaded")
     if entity in LINKED:
         if creating and member["role"] not in HR_ADMIN:
             doc["employee_id"] = (await own_employee(member))["id"]
@@ -84,8 +88,12 @@ async def prepare_hr(entity, doc, member, creating):
         if doc["leave_type"] not in LEAVE_QUOTA:
             fail(422, "Leave type must be CL, SL, EL or LWP")
         doc["days"] = _days(doc["from_date"], doc["to_date"])
-        if creating and LEAVE_QUOTA[doc["leave_type"]] is not None:
+        if LEAVE_QUOTA[doc["leave_type"]] is not None:
             bal = (await leave_balance(doc["employee_id"], doc["from_date"][:4]))[doc["leave_type"]]
+            if not creating:
+                prev = await db.leave_requests.find_one({"id": doc["id"]}, {"_id": 0, "days": 1, "leave_type": 1})
+                if prev and prev["leave_type"] == doc["leave_type"]:
+                    bal["available"] += prev["days"]
             if doc["days"] > bal["available"]:
                 fail(422, f"Only {bal['available']} {doc['leave_type']} days available")
     if entity == "attendance" and creating:
@@ -244,7 +252,7 @@ async def clock(member, kind):
         fail(409, "Check in first" if not rec else "Already checked out today")
     h1, m1 = map(int, rec["check_in"].split(":"))
     hours = r2(max(0, (t.hour * 60 + t.minute - h1 * 60 - m1) / 60))
-    return await save("attendance", rec, member, "check_out", {"check_out": hhmm, "hours": hours, "status": "present" if hours >= 4 or hours == 0 else "half_day"})
+    return await save("attendance", rec, member, "check_out", {"check_out": hhmm, "hours": hours, "status": "present" if hours >= 4 else "half_day"})
 
 
 async def bootstrap_tenant(member):

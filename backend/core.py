@@ -151,6 +151,10 @@ async def current_member(user: dict = Depends(require_user)) -> dict:
                 upsert=True, projection={"_id": 0}, return_document=ReturnDocument.AFTER)
         except DuplicateKeyError:
             member = await db.users.find_one({"user_id": uid}, {"_id": 0})
+    if "is_super" not in member:
+        cu = await run_in_threadpool(_clerk_user, uid)
+        member["is_super"] = bool(_verified_emails(cu) & _env_set("SUPER_ADMIN_EMAIL"))
+        await db.users.update_one({"user_id": uid}, {"$set": {"is_super": member["is_super"]}})
     if member.get("env") != ENV:
         await db.users.update_one({"user_id": uid}, {"$set": {"env": ENV}})
     if member.get("status") == "revoked":

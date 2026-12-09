@@ -141,6 +141,8 @@ async def update_record(entity: str, rid: str, body: dict = Body(...), member: d
         changes.pop("rate", None)
     if entity == "employees" and member["role"] not in hr.HR_ADMIN:
         changes = {k: v for k, v in changes.items() if k in hr.SELF_EDIT}
+    if entity in hr.LINKED and member["role"] not in hr.HR_ADMIN:
+        changes.pop("employee_id", None)
     if entity in {"attendance", "employee_documents"} and member["role"] not in hr.HR_ADMIN:
         raise HTTPException(403, "Only HR can edit these records")
     if e.get("status_editable") and body.get("status") and member["role"] not in e.get("own", set()):
@@ -184,6 +186,7 @@ class Decision(BaseModel):
 async def decide(aid: str, decision: str, body: Decision, member: dict = Depends(current_member)):
     if decision not in {"approve", "reject"}:
         raise HTTPException(404, "Unknown decision")
+    writable(member)
     ap = await db.approvals.find_one({"id": aid, "tenant_id": tenant()}, {"_id": 0})
     if not ap:
         raise HTTPException(404, "Not found")
@@ -210,9 +213,14 @@ async def decide(aid: str, decision: str, body: Decision, member: dict = Depends
 
 
 # ---------- Inventory ----------
+def writable(member: dict):
+    if member["read_only"]:
+        raise HTTPException(403, "Your subscription has expired. The workspace is read-only until the plan is renewed.")
+
+
 @api.get("/inventory/stock")
 async def stock(member: dict = Depends(current_member)):
-    if member["role"] not in MODULE_ACCESS["inventory"] | {"sales"}:
+    if member["role"] not in MODULE_ACCESS["inventory"] | {"sales"} or "inventory" not in member["plan_modules"]:
         raise HTTPException(403, "Not allowed")
     return await reports.stock_summary()
 
@@ -226,6 +234,9 @@ class Adjust(BaseModel):
 
 @api.post("/inventory/adjust")
 async def adjust(body: Adjust, member: dict = Depends(require_role("admin", "operations"))):
+    writable(member)
+    if "inventory" not in member["plan_modules"]:
+        raise HTTPException(403, "This module is not included in your subscription plan")
     if not body.qty or not body.reason.strip():
         raise HTTPException(422, "Quantity and reason are required")
     await move_stock(body.item_id, body.warehouse_id, body.qty, "adjustment", body.reason, member)
@@ -286,6 +297,7 @@ ORG_FIELDS = {"name", "legal_name", "gstin", "pan", "state", "address", "city", 
 
 @api.patch("/organization")
 async def org_patch(body: dict = Body(...), member: dict = Depends(require_role("admin"))):
+    writable(member)
     changes = {k: v for k, v in body.items() if k in ORG_FIELDS}
     try:
         for k, hi in (("discount_approval_threshold", 100), ("po_approval_threshold", 1e12)):
@@ -306,7 +318,7 @@ async def list_users(admin: dict = Depends(require_role("admin"))):
     org = await get_org()
     sub = org.get("subscription") or {}
     invites = await db.invites.find({"tenant_id": tenant(), "status": "pending"}, {"_id": 0}).to_list(500)
-    return {"roles": [r for r in ROLES if RANK[r] <= RANK[admin["role"]]], "invites": invites,
+    return {"roles": [r for r in ROLES if RANK[r] <= RANK[admin["role"]] and (r != "hr" or "hr" in admin["plan_modules"])], "invites": invites,
             "seats": {"used": await seats_used(tenant()), "pending": len(invites), "limit": sub.get("max_users", 0), "plan": sub.get("plan_name", "")},
             "users": [{**p, "role": effective_role(p.get("role"))} for p in people]}
 
@@ -332,6 +344,7 @@ async def _admin_guard(user_id: str, keep_admin: bool):
 
 @api.patch("/users/{user_id}/role")
 async def set_role(user_id: str, body: RoleIn, admin: dict = Depends(require_role("admin"))):
+    writable(admin)
     if body.role not in ROLES or RANK[body.role] > RANK[admin["role"]]:
         raise HTTPException(403, "Not allowed")
     await _admin_guard(user_id, body.role == "admin")
@@ -344,6 +357,7 @@ async def set_role(user_id: str, body: RoleIn, admin: dict = Depends(require_rol
 async def user_status(user_id: str, action: str, admin: dict = Depends(require_role("admin"))):
     if action not in {"revoke", "restore"}:
         raise HTTPException(404, "Unknown action")
+    writable(admin)
     if user_id == admin["user_id"]:
         raise HTTPException(409, "You cannot revoke yourself")
     await _admin_guard(user_id, action == "restore")

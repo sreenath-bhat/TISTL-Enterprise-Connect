@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException
 
-from core import tenant, audit, db, get_org, new_id, next_number, now, r2, today
+from core import ENV, tenant, audit, db, get_org, new_id, next_number, now, r2, today
 
 DOC_ENTITIES = {"quotes", "invoices", "bills", "purchase_orders", "sales_orders"}
 LINE_KEYS = ("item_id", "sku", "description", "hsn", "qty", "rate", "discount_pct", "gst_rate", "received_qty", "billed_qty")
@@ -156,12 +156,13 @@ async def prepare(entity: str, doc: dict, member: dict, creating: bool):
 
 
 async def _round_robin():
-    reps = await db.users.find({"role": "sales", "status": {"$ne": "revoked"}}, {"_id": 0, "user_id": 1, "name": 1}).to_list(100)
+    reps = await db.users.find({"tenant_id": tenant(), "role": "sales", "status": {"$ne": "revoked"}, "env": {"$in": [ENV, None]}},
+                               {"_id": 0, "user_id": 1, "name": 1}).to_list(100)
     if not reps:
         return "queue", "Fallback Queue"
     counts = []
     for r in reps:
-        counts.append((await db.leads.count_documents({"owner_id": r["user_id"], "status": {"$in": ["new", "qualified"]}}), r))
+        counts.append((await db.leads.count_documents({"tenant_id": tenant(), "owner_id": r["user_id"], "status": {"$in": ["new", "qualified"]}}), r))
     best = min(counts, key=lambda x: x[0])[1]
     return best["user_id"], best["name"]
 

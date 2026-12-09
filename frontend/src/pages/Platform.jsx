@@ -56,7 +56,7 @@ export default function Platform() {
         <Stat label="Tenants" value={tenants.data.length} testid="platform-tenants" />
         <Stat label="Active" value={tenants.data.filter((t) => t.status === "active" && !expired(t)).length} testid="platform-active" />
         <Stat label="Expired" value={tenants.data.filter(expired).length} testid="platform-expired" />
-        <Stat label="Monthly recurring" accent testid="platform-mrr" value={inr(tenants.data.reduce((a, t) => a + (t.subscription ? (t.subscription.cycle === "yearly" ? t.subscription.price / 12 : t.subscription.price) : 0), 0))} />
+        <Stat label="Monthly recurring" accent testid="platform-mrr" value={inr(tenants.data.filter((t) => t.status === "active" && !expired(t)).reduce((a, t) => a + (t.subscription ? (t.subscription.cycle === "yearly" ? t.subscription.price / 12 : t.subscription.price) : 0), 0))} />
       </div>
       <Panel title="Plans" action={<Button size="sm" variant="outline" onClick={() => setPlanDlg("new")} data-testid="new-plan-button"><Plus className="mr-1 h-4 w-4" />Plan</Button>}>
         <div className="grid gap-3 p-4 md:grid-cols-3">
@@ -85,7 +85,7 @@ export default function Platform() {
                   <td className="px-4">{t.subscription ? <><p>{t.subscription.plan_name} · {label(t.subscription.cycle)}</p><p className="font-num text-xs text-slate-500">{inr(t.subscription.price)}</p></> : "—"}</td>
                   <td className="px-4 font-num">{t.seats_used} / {t.subscription?.max_users ?? "∞"}{t.pending_invites ? <span className="text-xs text-slate-500"> (+{t.pending_invites} invited)</span> : null}</td>
                   <td className="px-4 text-xs">{fdate(t.subscription?.start_date)} → <span className={expired(t) ? "font-semibold text-red-600" : ""}>{fdate(t.subscription?.expiry_date)}</span></td>
-                  <td className="px-4"><StatusBadge value={expired(t) ? "expired" : t.status} /></td>
+                  <td className="px-4"><StatusBadge value={t.status === "suspended" ? "suspended" : expired(t) ? "expired" : t.status} /></td>
                   <td className="space-x-2 whitespace-nowrap px-4 text-right">
                     <Button size="sm" variant="outline" onClick={() => setSubFor(t)} data-testid={`tenant-plan-${t.tenant_id}`}>Renew / change plan</Button>
                     {t.tenant_id !== me.user.tenant_id && (t.status === "suspended"

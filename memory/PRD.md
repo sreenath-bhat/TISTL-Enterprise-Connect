@@ -26,7 +26,17 @@
 - Approval inbox, audit history, 29 reports w/ CSV/PDF, global search, admin users/roles & org settings
 - Tested: iteration 1 & 2 (37 backend tests pass; UI flows pass)
 
+## Iteration 2 (Dec 2026) — user requests
+- User asked why the PRD/BRD's Angular + Node.js + React Native stack wasn't used (it was missed by the agent); user chose to keep the current React + FastAPI build (Emergent-deployable) and add features
+- Yellow (#FACC15) primary on dark navy theme (CSS --primary, buttons, nav, Clerk sign-in)
+- Multi-tenancy: tenant contextvar per request; Super admin (SUPER_ADMIN_EMAIL) console /app/platform — plans (Basic/Advanced/Premium, monthly+yearly price, max users, modules), onboard business with admin email (invite), renew/change plan (expiry = start + 1 month/year − 1 day), suspend/activate
+- Subscription enforcement: module entitlements (403 + nav hidden), seat limit on invites/acceptance/restore, expired → read-only + banner
+- Tenant admin invites users by email + role (Users page, seat usage)
+- Release 3 HR & payroll: departments, employees (nominees, family), leave (CL/SL/EL/LWP balances, manager/HR approval), attendance check-in/out, appraisals (self → manager, rating), employee documents & policy/training/workflow docs with Emergent object storage, org chart, payroll runs (PF/ESI/PT/TDS new regime) with payslips + salary journal, HR reports R-060..R-065, My HR self-service
+- Tested: iteration 5 (99/99 backend tests incl. tenancy/HR; UI flows pass)
+
 ## Backlog
 - P1: Credit notes, e-invoice/IRN, price books, recurring invoices, bank reconciliation, email notifications (quotes/invoices/tickets)
-- P1: Multi-tenant platform console (tenant onboarding, plans/seats), workflow builder
-- P2: Native mobile app (Expo), customer self-service portal, HR/payroll (Release 3), AI insights
+- P1: Workflow builder, payment collection for subscriptions, invite emails
+- P2: Super admin 'act as tenant' support view
+- P2: Native mobile app (Expo), customer self-service portal, Form 16 / PF ECR exports, AI insights

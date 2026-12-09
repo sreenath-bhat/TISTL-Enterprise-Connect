@@ -1,0 +1,57 @@
+{
+  "summary": "Iteration 5 tested multi-tenancy, subscriptions, HR & payroll and the yellow theme. Backend regression: 59/59 pass. New file test_iteration5_tenancy_hr.py: 35/40 pass, and the 5 failures are real defects. WORKING: Super admin Platform page (plan cards, edit/create plan, onboard dialog, Renew/change plan, Suspend/Activate). Non-super users get 403 on /api/platform/*. Monthly expiry is start+1M-1d (2026-12-15 -> 2027-01-14) and yearly is +1Y-1d (2026-12-20 -> 2027-12-19). A duplicate admin email returns 409. Tenant isolation works for entity CRUD and users. The Users page shows seat usage, and invite/cancel work. The seat limit returns 409. Basic plan returns 403 'not included in your subscription plan' for items/projects/tickets/employees/payroll and for HR reports, and the nav hides those modules. Expired tenants are read-only: entity writes return 403, reads work and the red banner shows. HR role: employee CRUD (duplicate email 409), leave approve/reject (reject needs a reason), attendance list. Payroll: create run, duplicate 409, bad month 422. Indian deductions verified by hand for 8 employees: PF capped at 1800, ESI 135 for an 18k gross, PT 200, TDS new regime with 87A (Member 0; Sales 20041.67; Admin 39650; HR 12566.67; Ananya 7345). Finalize posts Dr5200 = gross, Cr2200 = net and Cr2300 = deductions, then locks (409 on finalize again or PATCH). Finance cannot finalize. Payslip detail UI is correct. Reports R-060..R-065 work. Member self-service UI: profile, leave balances, check in/out, apply leave (balance is validated), PDF upload and open, nominee shares over 100% rejected, family save, own payslips only, self appraisal. Member cannot view other employees, cannot change ctc/designation through PATCH, and cannot create employees. Manager (Admin Tester) approves the member's leave and completes the manager review, which sets the employee rating. The member cannot approve their own leave. Org chart shows 8 nodes. Policies & Training create with file upload works. A non-HR employee (sales) gets 403 when downloading the member's file directly. Theme: primary #FACC15 with navy text, active nav item yellow, logo yellow, no orange/amber classes left.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/v1/leads (logic._round_robin)", "issue": "Lead assignment crosses tenants. _round_robin queries db.users {role:'sales'} and db.leads count with no tenant_id filter. A lead created in a new tenant was assigned to the demo tenant's 'Sales Tester' (user_3NEZ0Hw4...), which leaks another tenant's user id and name and skips the tenant's own reps. Fix: add tenant_id: tenant() and IN_ENV to both queries.", "priority": "HIGH"},
+      {"endpoint": "PATCH /api/v1/leave_requests/{id}", "issue": "Leave balance is only checked when a request is created (hr.prepare_hr, `if creating`). A member PATCHed their own pending 1-day CL to 58 days and got 200. employee_id is also not protected on PATCH for leave/appraisal/attendance (LINKED entities), so an employee can move a record onto another employee. Fix: re-check the balance on update (leave out the record's own days) and ignore employee_id changes for non-HR users.", "priority": "HIGH"},
+      {"endpoint": "GET /api/files/{fid} + POST /api/v1/employee_documents", "issue": "Any employee can read another person's file if they know its file_id. They create their own employee_documents record with file_id=<victim file> (201), then the download check (an employee_documents row in their own scope references the file) passes and returns 200. Confirmed: sales downloaded the member's PDF. Fix: on employee_documents create, require files.uploaded_by == member.user_id unless the user is HR/admin, and/or in download() match the doc's employee_email with the file uploader.", "priority": "HIGH"},
+      {"endpoint": "core.current_member (is_super)", "issue": "is_super is only computed when a user is first provisioned (member missing role or tenant). The real SUPER_ADMIN_EMAIL user sreenath.bhat@tistl.in already existed, so their DB record has no is_super and they cannot reach /app/platform or /api/platform/*. Only the test admin works, because clerk_tokens.py sets is_super. Fix: re-check verified emails against SUPER_ADMIN_EMAIL on each login (or cache with a TTL), or migrate the existing record.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "GET /api/inventory/stock, POST /api/inventory/adjust", "issue": "No plan entitlement check: a Basic tenant gets 200 on /inventory/stock. adjust uses require_role only, with no plan or read_only check."},
+      {"endpoint": "PATCH /api/organization, POST /api/approvals/{id}/{decision}, PATCH /api/users/{id}/role, POST /api/users/{id}/revoke|restore, POST /api/inventory/adjust", "issue": "Expired (read-only) subscription is not enforced on these non-entity writes. Confirmed PATCH /organization returns 200 while expired. The others were found by code review."},
+      {"endpoint": "POST /api/hr/attendance/out", "issue": "Checking out straight after check-in gives hours=0 and status 'present'. The rule `hours >= 4 or hours == 0` counts 0 hours as present; it should be half_day/short."},
+      {"endpoint": "POST /api/platform/tenants", "issue": "_invite silently supersedes a pending invite for the same email in another tenant."},
+      {"endpoint": "core.current_member expiry", "issue": "Expiry is compared with the server UTC date.today(), not IST. The frontend uses IST, so the banner and the backend can disagree around midnight."},
+      {"endpoint": "payslips scope", "issue": "finance is in SELF, so /v1/payslips shows finance only its own slips, while /hr/payroll/{rid}/payslips shows finance all slips. The two are inconsistent."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Platform tenants table", "issue": "Status badge shows 'Expired' instead of 'Suspended' when a tenant is both expired and suspended, so the suspension is not visible except through the Activate button.", "selector": "[data-testid^=tenant-row-]", "priority": "LOW"},
+      {"component": "Platform MRR stat", "issue": "Monthly recurring revenue includes expired and suspended tenants.", "selector": "[data-testid=platform-mrr]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Users & roles / header / Policies list", "issues": ["Role label shows 'Hr' (should be 'HR'). The create button reads 'New hr document'. The seeded user name is 'Hr Tester'.", "Users page lists the HR role card and option even for a Basic tenant without the HR module."]},
+      {"screen": "Forms (onboard, subscription, leave, nominees)", "issues": ["Uses native browser date pickers (input type=date/month), not the shadcn calendar."]},
+      {"screen": "Sign-in (Clerk)", "issues": ["The Clerk Continue button is dark navy, not brand yellow (not themed)."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iteration5_tenancy_hr.py", "/app/test_reports/pytest/iter5.xml", "/app/test_reports/pytest/regression_iter5.xml"],
+  "action_items": [
+    "Scope _round_robin (users + leads count) to tenant_id and env",
+    "Re-validate leave balance on PATCH; block employee_id edits by non-HR on leave_requests/appraisals/attendance",
+    "Employee document create: only allow file_ids the caller uploaded (unless HR/admin); tighten /files download check",
+    "Recompute is_super from SUPER_ADMIN_EMAIL on login (sreenath.bhat@tistl.in currently lacks is_super)",
+    "Add plan entitlement (inventory) + read_only check to /inventory/stock and /inventory/adjust",
+    "Enforce read_only on PATCH /organization, approvals decide, users role/revoke/restore",
+    "Attendance: 0-hour checkout should not be 'present'",
+    "Cosmetic: 'HR' label casing, Suspended badge precedence, MRR excluding expired/suspended"
+  ],
+  "critical_code_review_comments": [
+    "logic.py _round_robin: cross-tenant query (see critical)",
+    "hr.prepare_hr: balance check only on create; LINKED employee_id is mutable on PATCH by employees",
+    "platform_api.download: ok-check trusts any employee_documents row in the caller's scope referencing file_id; caller controls that row",
+    "core.current_member: is_super/admin promotion only at first provisioning",
+    "expiry_for yearly on 29 Feb start falls back to 28 Feb then -1 day = 27 Feb (edge case)",
+    "server.py approvals/users/organization/inventory endpoints skip member['read_only']"
+  ],
+  "updated_files": ["/app/backend/tests/test_iteration5_tenancy_hr.py"],
+  "success_rate": {"backend": "94% (94/99 incl. 59 regression; 5 failures are real bugs)", "frontend": "~95% (all requested flows work; minor cosmetic issues)"},
+  "seed_data_creation": "None kept. Created and deleted by id: TEST tenants (org + every doc with that tenant_id + counters), a TEST plan, TEST employee, leaves, appraisals, employee/hr documents + files metadata, payroll runs 2031-01/2031-02 + payslips + journals, member attendance for today. Restored ec.ops to tistl-demo/operations and the member's family/rating. Audit-log rows for these actions remain in the demo tenant. Object-storage blobs for the uploaded test PDFs remain because there is no delete API.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run test_iteration5_tenancy_hr.py serially (-n 0); it moves ec.ops into a TEST tenant through Mongo and restores it in the fixture teardown. clerk_tokens.py --ticket RESETS all test users to tistl-demo with their default roles, so run it BEFORE any Mongo tenant swap. Tickets are single-use. The Users page route is /app/admin/users. Payroll months 2031-xx are used for tests and cleaned up.",
+  "rca of the issue": "Lead leak: _round_robin was written before multi-tenancy and never got a tenant filter. Leave over-balance: the balance validation sits inside `if creating`. File access: the authorization check depends on a user-writable reference table. Super admin: is_super is computed only on the provisioning branch of current_member."
+}

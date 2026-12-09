@@ -217,7 +217,7 @@ Object.assign(RESOURCES, {
       options: ["resume", "educational_certificate", "experience_letter", "relieving_letter", "id_proof", "address_proof", "offer_letter", "other"] }, { key: "title" }],
   },
   hr_documents: {
-    title: "Policies & Training", module: "hr", singular: "HR document", upload: true, optionalFile: true,
+    title: "Policies & Training", module: "hr", singular: "Policy document", upload: true, optionalFile: true,
     columns: [{ key: "title" }, { key: "category", type: "label" }, { key: "filename", label: "File" }, { key: "updated_at", label: "Updated", type: "date" }],
     fields: [{ key: "title", required: true }, { key: "category", type: "select", required: true, options: ["policy", "training", "workflow", "org_chart", "handbook", "other"] }, { key: "body", type: "textarea", label: "Summary / content" }],
     statuses: [],

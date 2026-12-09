@@ -17,7 +17,7 @@ export const fdate = (v) => {
 };
 export const fdatetime = (v) =>
   v ? new Date(v).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" }) : "—";
-export const label = (s) => (s || "").toString().replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+export const label = (s) => (s || "").toString().replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()).replace(/\bHr\b/g, "HR").replace(/\bCrm\b/g, "CRM");
 
 const TONES = {
   green: "bg-emerald-50 text-emerald-700 border-emerald-200",
