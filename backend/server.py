@@ -292,7 +292,7 @@ async def org_get(member: dict = Depends(current_member)):
 
 
 ORG_FIELDS = {"name", "legal_name", "gstin", "pan", "state", "address", "city", "timezone", "currency", "fiscal_start", "books_locked_until",
-              "discount_approval_threshold", "po_approval_threshold", "brand_color", "logo_url", "branches"}
+              "discount_approval_threshold", "po_approval_threshold", "tan", "brand_color", "logo_url", "branches"}
 
 
 @api.patch("/organization")
@@ -373,6 +373,8 @@ async def user_status(user_id: str, action: str, admin: dict = Depends(require_r
 
 from platform_api import router as platform_router  # noqa: E402
 app.include_router(platform_router)
+from billing import router as billing_router  # noqa: E402
+app.include_router(billing_router)
 app.include_router(api)
 app.include_router(clerk_router)
 app.add_middleware(CORSMiddleware, allow_credentials=False, allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),

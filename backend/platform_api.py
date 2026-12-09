@@ -1,7 +1,9 @@
 import re
 from datetime import date, timedelta
 
-from fastapi import APIRouter, Body, Depends, File, HTTPException, Response, UploadFile
+import asyncio
+
+from fastapi import APIRouter, Body, Depends, File, HTTPException, Request, Response, UploadFile
 from pydantic import BaseModel, EmailStr
 from starlette.concurrency import run_in_threadpool
 
@@ -113,7 +115,7 @@ async def tenants(member: dict = Depends(require_super)):
 
 
 @router.post("/platform/tenants", status_code=201)
-async def onboard(body: TenantIn, member: dict = Depends(require_super)):
+async def onboard(body: TenantIn, request: Request, member: dict = Depends(require_super)):
     if not body.name.strip():
         raise HTTPException(422, "Business name is required")
     email = body.admin_email.lower()
@@ -134,7 +136,8 @@ async def onboard(body: TenantIn, member: dict = Depends(require_super)):
         await audit(member, "tenant_onboarded", "organizations", tid, body.name)
     finally:
         set_tenant(home)
-    await _invite(tid, email, "admin", member, body.admin_name)
+    from billing import app_url
+    await _invite(tid, email, "admin", member, body.admin_name, app_url(request))
     await audit(member, "onboard_tenant", "organizations", tid, f"{body.name} · admin {email}")
     return org
 
@@ -169,7 +172,7 @@ async def set_status(tid: str, body: dict = Body(...), member: dict = Depends(re
 
 
 # ---------- Invites ----------
-async def _invite(tid: str, email: str, role: str, member: dict, name: str = ""):
+async def _invite(tid: str, email: str, role: str, member: dict, name: str = "", base_url: str = ""):
     if role not in ROLES:
         raise HTTPException(422, "Unknown role")
     existing = await db.users.find_one({"email": email}, {"_id": 0})
@@ -184,6 +187,13 @@ async def _invite(tid: str, email: str, role: str, member: dict, name: str = "")
     inv = {"id": new_id(), "tenant_id": tid, "email": email, "role": role, "name": name, "status": "pending", "invited_by": member.get("name", ""), "created_at": now()}
     await db.invites.insert_one(inv)
     inv.pop("_id", None)
+    if base_url:
+        import emailer
+
+        async def _send():
+            eid = await emailer.send_invite(base_url, email, org.get("name", ""), role, member.get("name", ""), name)
+            await db.invites.update_one({"id": inv["id"]}, {"$set": {"email_status": "sent" if eid else "failed", "email_id": eid}})
+        asyncio.create_task(_send())
     if existing:
         await db.users.update_one({"user_id": existing["user_id"]}, {"$set": {"tenant_id": tid, "role": role}})
         await db.invites.update_one({"id": inv["id"]}, {"$set": {"status": "accepted", "accepted_at": now(), "user_id": existing["user_id"]}})
@@ -198,10 +208,11 @@ class InviteIn(BaseModel):
 
 
 @router.post("/invites", status_code=201)
-async def invite(body: InviteIn, member: dict = Depends(require_role("admin"))):
+async def invite(body: InviteIn, request: Request, member: dict = Depends(require_role("admin"))):
     if member["read_only"]:
         raise HTTPException(403, "Subscription expired; renew to invite users")
-    inv = await _invite(tenant(), body.email.lower(), body.role, member, body.name)
+    from billing import app_url
+    inv = await _invite(tenant(), body.email.lower(), body.role, member, body.name, app_url(request))
     await audit(member, "invite", "users", inv["id"], f"{inv['email']} as {inv['role']}")
     return inv
 
@@ -288,6 +299,80 @@ async def run_payslips(rid: str, member: dict = Depends(current_member)):
     if not has_module(member, "hr") and not (member["role"] == "finance" and "hr" in member["plan_modules"]):
         raise HTTPException(403, "Not allowed")
     return await db.payslips.find({"tenant_id": tenant(), "run_id": rid}, {"_id": 0}).sort("employee_name", 1).to_list(5000)
+
+
+def _hr_only(member):
+    if not has_module(member, "hr"):
+        raise HTTPException(403, "Only HR can export statutory files")
+
+
+async def _final_slips(rid):
+    run = await db.payroll_runs.find_one({"tenant_id": tenant(), "id": rid}, {"_id": 0})
+    if not run:
+        raise HTTPException(404, "Payroll run not found")
+    if run["status"] != "finalized":
+        raise HTTPException(409, "Finalise the payroll before exporting statutory files")
+    return run, await db.payslips.find({"tenant_id": tenant(), "run_id": rid}, {"_id": 0}).sort("employee_name", 1).to_list(5000)
+
+
+@router.get("/hr/payroll/{rid}/pf-ecr")
+async def pf_ecr(rid: str, member: dict = Depends(current_member)):
+    _hr_only(member)
+    run, slips = await _final_slips(rid)
+    lines = []
+    for s in slips:
+        epf_w = round(min(s["basic"], 15000))
+        epf, eps = round(epf_w * 0.12), round(min(epf_w, 15000) * 0.0833)
+        lines.append("#~#".join(map(str, [s.get("uan", ""), s["employee_name"].upper(), round(s["gross"]), epf_w, epf_w, epf_w, epf, eps, epf - eps, int(s["lop_days"]), 0])))
+    await audit(member, "export", "payroll_runs", rid, "PF ECR")
+    return Response("\n".join(lines), media_type="text/plain", headers={"Content-Disposition": f'attachment; filename="PF_ECR_{run["month"]}.txt"'})
+
+
+@router.get("/hr/payroll/{rid}/esi-challan")
+async def esi_challan(rid: str, member: dict = Depends(current_member)):
+    _hr_only(member)
+    run, slips = await _final_slips(rid)
+    rows = ["IP Number,Employee,Days paid,ESI wages,Employee contribution (0.75%),Employer contribution (3.25%),Total"]
+    te = tr = 0
+    for s in slips:
+        if s["gross"] > 21000:
+            continue
+        e, r = r2(s["gross"] * 0.0075), r2(s["gross"] * 0.0325)
+        te, tr = te + e, tr + r
+        rows.append(f'{s.get("esi_ip", "")},{s["employee_name"]},{s["days_in_month"] - s["lop_days"]},{s["gross"]},{e},{r},{r2(e + r)}')
+    rows.append(f",TOTAL,,,{r2(te)},{r2(tr)},{r2(te + tr)}")
+    await audit(member, "export", "payroll_runs", rid, "ESI challan")
+    return Response("\n".join(rows), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="ESI_Challan_{run["month"]}.csv"'})
+
+
+@router.get("/hr/form16")
+async def form16(fy: str, employee_id: str = "", member: dict = Depends(current_member)):
+    _hr_user(member)
+    if not re.fullmatch(r"\d{4}-\d{2}", fy):
+        raise HTTPException(422, "Financial year must look like 2026-27")
+    emp = await db.employees.find_one({"tenant_id": tenant(), "id": employee_id}, {"_id": 0}) if member["role"] in hr.HR_ADMIN and employee_id else await hr.own_employee(member)
+    if not emp:
+        raise HTTPException(404, "Employee not found")
+    y = int(fy[:4])
+    months = [f"{y}-{m:02d}" for m in range(4, 13)] + [f"{y + 1}-{m:02d}" for m in range(1, 4)]
+    slips = await db.payslips.find({"tenant_id": tenant(), "employee_id": emp["id"], "status": "final", "month": {"$in": months}}, {"_id": 0}).sort("month", 1).to_list(12)
+    gross = r2(sum(s["gross"] for s in slips))
+    pt = r2(sum(s["professional_tax"] for s in slips))
+    tds = r2(sum(s["tds"] for s in slips))
+    taxable = max(0, gross - 75000)
+    quarters = {}
+    for s in slips:
+        m = int(s["month"][5:])
+        q = "Q1 (Apr-Jun)" if 4 <= m <= 6 else "Q2 (Jul-Sep)" if 7 <= m <= 9 else "Q3 (Oct-Dec)" if m >= 10 else "Q4 (Jan-Mar)"
+        quarters[q] = r2(quarters.get(q, 0) + s["tds"])
+    org = await get_org()
+    return {"fy": fy, "assessment_year": f"{y + 1}-{str(y + 2)[2:]}", "employer": {"name": org.get("legal_name") or org.get("name"), "pan": org.get("pan", ""),
+            "tan": org.get("tan", ""), "address": org.get("address", "")},
+            "employee": {k: emp.get(k, "") for k in ("name", "number", "pan", "designation", "email")}, "months": len(slips),
+            "part_a": [{"quarter": q, "tds": v} for q, v in quarters.items()],
+            "part_b": {"gross_salary": gross, "standard_deduction": 75000 if gross else 0, "professional_tax": pt, "regime": "New (115BAC)",
+                       "taxable_income": r2(taxable), "tax_on_income": r2(hr.income_tax(taxable)), "tds_deducted": tds,
+                       "pf_employee": r2(sum(s["pf"] for s in slips))}}
 
 
 __all__ = ["router", "IN_ENV", "get_org", "r2"]

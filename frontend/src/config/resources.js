@@ -240,5 +240,5 @@ export const NAV = [
   { group: "Inventory", module: "inventory", items: ["stock", "items", "warehouses", "purchase_orders", "sales_orders", "vendors", "stock_movements"] },
   { group: "Projects", module: "projects", items: ["projects", "tasks", "timesheets"] },
   { group: "Service Desk", module: "support", items: ["tickets", "kb_articles"] },
-  { group: "People & HR", module: "hr", items: ["my_hr", "employees", "departments", "leave_requests", "attendance", "appraisals", "employee_documents", "payroll_runs", "payslips", "hr_documents", "org_chart"] },
+  { group: "People & HR", module: "hr", items: ["my_hr", "employees", "departments", "leave_requests", "attendance", "appraisals", "employee_documents", "payroll_runs", "payslips", "form16", "hr_documents", "org_chart"] },
 ];

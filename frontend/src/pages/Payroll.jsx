@@ -1,5 +1,7 @@
 import { useNavigate } from "react-router-dom";
-import { Printer } from "lucide-react";
+import { Download, Printer } from "lucide-react";
+import { toast } from "sonner";
+import { errMsg } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import ActionBar from "@/components/common/ActionBar";
 import DataTable from "@/components/common/DataTable";
@@ -15,12 +17,19 @@ const COLS = [{ key: "employee_code", label: "Code", mono: true }, { key: "emplo
 
 export function PayrollRun({ rec, reload }) {
   const nav = useNavigate();
+  const { api, me } = useApi();
   const slips = useFetch(`/hr/payroll/${rec.id}/payslips`, [rec.version]);
   return (
     <>
       <PageHeader eyebrow={`Payroll · ${rec.number}`} title={`Payroll for ${rec.month}`} subtitle="Basic 50% · HRA 20% · Special allowance · PF 12% (basic capped ₹15,000) · ESI 0.75% (gross ≤ ₹21,000) · PT ₹200 (gross ≥ ₹25,000) · TDS new regime">
         <StatusBadge value={rec.status} testid="payroll-status" />
         <ActionBar entity="payroll_runs" record={rec} actions={RESOURCES.payroll_runs.actions} onDone={reload} />
+        {rec.status === "finalized" && ["admin", "hr"].includes(me.user.role) && [["pf-ecr", "PF ECR file", `PF_ECR_${rec.month}.txt`], ["esi-challan", "ESI challan", `ESI_Challan_${rec.month}.csv`]].map(([k, l, fn]) => (
+          <Button key={k} size="sm" variant="outline" data-testid={`export-${k}`} onClick={async () => {
+            try { const r = await api.get(`/hr/payroll/${rec.id}/${k}`, { responseType: "blob" }); const u = URL.createObjectURL(r.data); const a = document.createElement("a"); a.href = u; a.download = fn; a.click(); URL.revokeObjectURL(u); }
+            catch (e) { toast.error(errMsg(e)); }
+          }}><Download className="mr-1.5 h-4 w-4" />{l}</Button>
+        ))}
       </PageHeader>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Employees" value={rec.employees} testid="payroll-employees" />

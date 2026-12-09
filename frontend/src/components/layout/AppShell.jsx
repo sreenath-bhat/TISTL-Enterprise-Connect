@@ -3,6 +3,8 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-do
 import { UserButton } from "@clerk/react";
 import { BarChart3, Boxes, Briefcase, Building2, CheckSquare, FolderKanban, Headphones, Home, Landmark, Menu, Search, Settings, UserRound, Users, X } from "lucide-react";
 import { SignOutButton } from "@clerk/react";
+import { CreditCard } from "lucide-react";
+import { daysLeft } from "@/pages/Billing";
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { NAV, RESOURCES } from "@/config/resources";
 import { useApi } from "@/lib/api";
@@ -10,7 +12,7 @@ import { label } from "@/lib/format";
 import { ErrorNote, Loading } from "@/components/common/ui";
 
 const ICONS = { crm: Briefcase, finance: Landmark, inventory: Boxes, projects: FolderKanban, support: Headphones, hr: UserRound };
-const SPECIAL = { stock: ["/app/inventory/stock", "Stock summary"], my_hr: ["/app/hr/me", "My HR"], org_chart: ["/app/hr/org-chart", "Org chart"] };
+const SPECIAL = { stock: ["/app/inventory/stock", "Stock summary"], my_hr: ["/app/hr/me", "My HR"], org_chart: ["/app/hr/org-chart", "Org chart"], form16: ["/app/hr/form16", "Form 16"] };
 export const pathFor = (entity, id) => (id ? `/app/${entity}/${id}` : `/app/${entity}`);
 
 function useNav() {
@@ -21,6 +23,7 @@ function useNav() {
     items: g.items.filter((e) => (e === "stock" ? me.permissions.items?.read && me.modules.includes("inventory")
       : e === "my_hr" ? me.employee && me.permissions.leave_requests?.read
       : e === "org_chart" ? me.permissions.departments?.read
+      : e === "form16" ? me.permissions.payslips?.read && (me.employee || ["admin", "hr"].includes(me.user.role))
       : e === "employees" || e === "attendance" || e === "employee_documents" || e === "payslips" ? me.permissions[e]?.read && ["admin", "hr", "finance"].includes(me.user.role) && (e !== "employee_documents" || me.user.role !== "finance")
       : me.permissions[e]?.read)),
   })).filter((g) => g.items.length);
@@ -81,6 +84,7 @@ function Sidebar({ onNavigate }) {
             <p className="mb-1 px-2.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">Administration</p>
             <NavItem to="/app/admin/users" icon={Users} testid="nav-users" onClick={onNavigate}>Users & roles</NavItem>
             <NavItem to="/app/admin/settings" icon={Settings} testid="nav-settings" onClick={onNavigate}>Organization</NavItem>
+            <NavItem to="/app/billing" icon={CreditCard} testid="nav-billing" onClick={onNavigate}>Billing & plan</NavItem>
           </div>
         )}
       </nav>
@@ -175,9 +179,16 @@ export default function AppShell() {
             <UserButton />
           </div>
         </header>
+        {!me.user.read_only && daysLeft(me.organization?.subscription?.expiry_date) !== null && daysLeft(me.organization?.subscription?.expiry_date) <= 7 && (
+          <div className="no-print bg-yellow-400 px-4 py-2 text-center text-sm font-semibold text-slate-900" data-testid="subscription-countdown-banner">
+            {daysLeft(me.organization.subscription.expiry_date)} day(s) left on your {me.organization.subscription.plan_name} plan (expires {me.organization.subscription.expiry_date}).
+            {me.user.role === "admin" && <Link to="/app/billing" className="ml-2 underline" data-testid="countdown-renew-link">Renew now</Link>}
+          </div>
+        )}
         {me.user.read_only && (
           <div className="no-print bg-red-600 px-4 py-2 text-center text-sm font-medium text-white" data-testid="subscription-expired-banner">
             Your {me.organization?.subscription?.plan_name} subscription expired on {me.organization?.subscription?.expiry_date}. The workspace is read-only until it is renewed.
+            {me.user.role === "admin" && <Link to="/app/billing" className="ml-2 underline" data-testid="expired-renew-link">Renew now</Link>}
           </div>
         )}
         <main key={loc.pathname} className={`mx-auto min-w-0 overflow-x-hidden ${loc.pathname === "/app/deals/board" ? "max-w-none" : "max-w-7xl"} space-y-6 p-4 pb-24 sm:p-6 lg:p-8 lg:pb-8`}><Outlet /></main>

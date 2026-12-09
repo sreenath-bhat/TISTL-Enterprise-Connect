@@ -19,6 +19,8 @@ import Stock from "@/pages/Stock";
 import MyHR from "@/pages/MyHR";
 import OrgChart from "@/pages/OrgChart";
 import Platform from "@/pages/Platform";
+import Billing from "@/pages/Billing";
+import Form16 from "@/pages/Form16";
 
 function Protected({ children }) {
   return (
@@ -72,6 +74,8 @@ function App() {
               <Route path="hr/me" element={<MyHR />} />
               <Route path="hr/org-chart" element={<OrgChart />} />
               <Route path="platform" element={<Platform />} />
+              <Route path="billing" element={<Billing />} />
+              <Route path="hr/form16" element={<Form16 />} />
               <Route path="deals/board" element={<DealsBoard />} />
               <Route path=":entity" element={<ResourceList />} />
               <Route path=":entity/new" element={<DocEditor />} />

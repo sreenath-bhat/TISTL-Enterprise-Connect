@@ -7,7 +7,7 @@ import { STATES } from "@/config/resources";
 import { errMsg, useApi } from "@/lib/api";
 
 const SECTIONS = [
-  { title: "Legal entity", fields: [{ key: "name", label: "Display name", required: true }, { key: "legal_name" }, { key: "gstin", label: "GSTIN" }, { key: "pan", label: "PAN" },
+  { title: "Legal entity", fields: [{ key: "name", label: "Display name", required: true }, { key: "legal_name" }, { key: "gstin", label: "GSTIN" }, { key: "pan", label: "PAN" }, { key: "tan", label: "TAN (for Form 16)" },
     { key: "state", type: "select", options: STATES, label: "State (for GST place of supply)" }, { key: "city" }, { key: "address", type: "textarea" }] },
   { title: "Localisation & books", fields: [{ key: "currency", type: "select", options: ["INR", "USD", "AED", "SGD"] }, { key: "timezone", type: "select", options: ["Asia/Kolkata", "Asia/Dubai", "Asia/Singapore", "UTC"] },
     { key: "fiscal_start", label: "Fiscal year start (MM-DD)" }, { key: "books_locked_until", type: "date", label: "Books locked up to (period close)" }] },
