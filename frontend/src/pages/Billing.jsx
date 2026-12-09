@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { CreditCard } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -25,12 +26,32 @@ export default function Billing() {
   const { api, me, refreshMe } = useApi();
   const { data, error, loading, reload } = useFetch("/billing");
   const [busy, setBusy] = useState(null);
+  const [provider, setProvider] = useState(null);
+  const [params, setParams] = useSearchParams();
+  useEffect(() => {
+    const p = params.get("payment");
+    if (!p) return;
+    if (p === "success") { toast.success("Payment received — your plan has been renewed"); refreshMe(); }
+    else toast.error(p === "failed" ? "Payment failed or was cancelled" : "Payment could not be verified");
+    setParams({}, { replace: true });
+  }, [params, setParams, refreshMe]);
   if (error) return <ErrorNote text={error} />;
   if (loading && !data) return <Loading />;
   const sub = data.subscription || {};
   const left = daysLeft(sub.expiry_date);
+  const active = provider || data.providers?.[0];
+  const payu = async (plan, cycle) => {
+    const o = (await api.post("/billing/payu/order", { plan_id: plan.id, cycle })).data;
+    const f = document.createElement("form");
+    f.method = "POST";
+    f.action = o.action;
+    Object.entries(o.fields).forEach(([k, v]) => { const i = document.createElement("input"); i.type = "hidden"; i.name = k; i.value = v ?? ""; f.appendChild(i); });
+    document.body.appendChild(f);
+    f.submit();
+  };
   const pay = async (plan, cycle) => {
     setBusy(`${plan.id}-${cycle}`);
+    if (active === "payu") return payu(plan, cycle).catch((e) => { toast.error(errMsg(e)); setBusy(null); });
     try {
       await loadCheckout();
       const o = (await api.post("/billing/order", { plan_id: plan.id, cycle })).data;
@@ -53,7 +74,16 @@ export default function Billing() {
   return (
     <>
       <PageHeader eyebrow="Administration" title="Billing & plan" subtitle={`${me.organization?.name} · prices exclude ${data.gst_rate}% GST, added at checkout`} />
-      {!data.configured && <ErrorNote text="Online payments are not switched on yet. The platform administrator needs to add the Razorpay keys." />}
+      {!data.configured && <ErrorNote text="Online payments are not switched on yet. The platform administrator needs to add Razorpay or PayU keys." />}
+      {data.providers?.length > 1 && (
+        <div className="flex items-center gap-2 text-sm" data-testid="provider-toggle">
+          <span className="text-slate-500">Pay with</span>
+          {data.providers.map((p) => (
+            <button key={p} onClick={() => setProvider(p)} data-testid={`provider-${p}`}
+              className={`rounded-full px-3 py-1 font-semibold ${active === p ? "bg-slate-900 text-white" : "border border-slate-200 bg-white text-slate-600"}`}>{p === "payu" ? "PayU" : "Razorpay"}</button>
+          ))}
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Current plan" value={sub.plan_name || "—"} hint={sub.cycle} testid="billing-plan" />
         <Stat label="Valid until" value={fdate(sub.expiry_date)} testid="billing-expiry" />

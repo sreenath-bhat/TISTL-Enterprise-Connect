@@ -1,11 +1,14 @@
 import asyncio
+import hashlib
 import hmac
+from decimal import Decimal, InvalidOperation
 import logging
 import os
 from datetime import date, timedelta
 
 import razorpay
-from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Form, Header, HTTPException, Request
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
@@ -35,6 +38,11 @@ def _admin(member):
         raise HTTPException(403, "Only your organisation admin can manage billing")
 
 
+class OrderIn(BaseModel):
+    plan_id: str
+    cycle: str
+
+
 @router.get("/billing")
 async def billing(member: dict = Depends(current_member)):
     _admin(member)
@@ -42,12 +50,73 @@ async def billing(member: dict = Depends(current_member)):
     plans = await db.plans.find({"active": True}, {"_id": 0}).sort("price_monthly", 1).to_list(50)
     pays = await db.billing_payments.find({"tenant_id": tenant()}, {"_id": 0}).sort("created_at", -1).to_list(50)
     return {"subscription": org.get("subscription"), "plans": plans, "payments": pays, "gst_rate": GST_RATE,
-            "key_id": os.environ.get("RAZORPAY_KEY_ID", ""), "configured": bool(os.environ.get("RAZORPAY_KEY_ID") and os.environ.get("RAZORPAY_KEY_SECRET"))}
+            "key_id": os.environ.get("RAZORPAY_KEY_ID", ""), "configured": _razorpay_on() or _payu_on(),
+            "providers": [p for p, on in (("razorpay", _razorpay_on()), ("payu", _payu_on())) if on]}
 
 
-class OrderIn(BaseModel):
-    plan_id: str
-    cycle: str
+def _razorpay_on():
+    return bool(os.environ.get("RAZORPAY_KEY_ID") and os.environ.get("RAZORPAY_KEY_SECRET"))
+
+
+def _payu_on():
+    return bool(os.environ.get("PAYU_KEY") and os.environ.get("PAYU_SALT"))
+
+
+async def _priced(body):
+    plan = await db.plans.find_one({"id": body.plan_id, "active": True}, {"_id": 0})
+    if not plan or body.cycle not in {"monthly", "yearly"}:
+        raise HTTPException(422, "Choose a valid plan and billing cycle")
+    base = plan["price_yearly"] if body.cycle == "yearly" else plan["price_monthly"]
+    return plan, base, r2(base * (1 + GST_RATE / 100))
+
+
+def _sha512(v: str) -> str:
+    return hashlib.sha512(v.encode()).hexdigest()
+
+
+@router.post("/billing/payu/order")
+async def payu_order(body: OrderIn, request: Request, member: dict = Depends(current_member)):
+    _admin(member)
+    if not _payu_on():
+        raise HTTPException(503, "PayU is not configured yet")
+    plan, base, total = await _priced(body)
+    key, salt = os.environ["PAYU_KEY"], os.environ["PAYU_SALT"]
+    txnid = "EC" + new_id().replace("-", "")[:20]
+    amount = f"{total:.2f}"
+    org = await db.organizations.find_one({"tenant_id": tenant()}, {"_id": 0, "name": 1})
+    first = (member.get("name") or "Admin").split(" ")[0][:40]
+    email = member.get("email") or "billing@example.com"
+    info = f"Enterprise Connect {plan['name']} {body.cycle}"
+    await db.billing_payments.insert_one({"id": new_id(), "tenant_id": tenant(), "provider": "payu", "order_id": txnid, "plan_id": plan["id"],
+                                          "plan_name": plan["name"], "cycle": body.cycle, "base_amount": base, "gst": r2(total - base), "amount": total,
+                                          "amount_str": amount, "status": "created", "created_by": member["user_id"], "created_at": now()})
+    cb = f"{app_url(request)}/api/billing/payu/callback"
+    h = _sha512("|".join([key, txnid, amount, info, first, email, *[""] * 5, *[""] * 6, salt]))
+    return {"action": os.environ["PAYU_PAYMENT_URL"], "fields": {"key": key, "txnid": txnid, "amount": amount, "productinfo": info, "firstname": first,
+            "email": email, "phone": "9999999999", "surl": cb, "furl": cb, "hash": h, "service_provider": "payu_paisa"}, "org": org.get("name", "")}
+
+
+@router.post("/billing/payu/callback")
+async def payu_callback(request: Request, key: str = Form(""), txnid: str = Form(""), amount: str = Form(""), productinfo: str = Form(""),
+                        firstname: str = Form(""), email: str = Form(""), status: str = Form(""), hash: str = Form(""), mihpayid: str = Form(""),
+                        udf1: str = Form(""), udf2: str = Form(""), udf3: str = Form(""), udf4: str = Form(""), udf5: str = Form("")):
+    base = app_url(request)
+    pay = await db.billing_payments.find_one({"order_id": txnid, "provider": "payu"}, {"_id": 0})
+    if not pay or not _payu_on() or key != os.environ["PAYU_KEY"]:
+        return RedirectResponse(f"{base}/app/billing?payment=invalid", 303)
+    raw = "|".join([os.environ["PAYU_SALT"], status, "", "", "", "", "", udf5, udf4, udf3, udf2, udf1, email, firstname, productinfo, amount, txnid, key])
+    try:
+        same_amount = Decimal(amount).quantize(Decimal("0.01")) == Decimal(pay["amount_str"])
+    except InvalidOperation:
+        same_amount = False
+    if not hmac.compare_digest(_sha512(raw), hash) or not same_amount:
+        await db.billing_payments.update_one({"order_id": txnid, "status": "created"}, {"$set": {"status": "failed", "failure": "verification"}})
+        return RedirectResponse(f"{base}/app/billing?payment=invalid", 303)
+    if status.lower() != "success":
+        await db.billing_payments.update_one({"order_id": txnid, "status": "created"}, {"$set": {"status": "failed", "payu_status": status}})
+        return RedirectResponse(f"{base}/app/billing?payment=failed", 303)
+    await apply_payment(txnid, mihpayid, "payu")
+    return RedirectResponse(f"{base}/app/billing?payment=success", 303)
 
 
 @router.post("/billing/order")
