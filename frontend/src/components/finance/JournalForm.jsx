@@ -12,13 +12,14 @@ const empty = () => ({ account_code: "", debit: "", credit: "" });
 export default function JournalForm({ open, onOpenChange, onSaved }) {
   const { api } = useApi();
   const [accounts, setAccounts] = useState([]);
-  const [head, setHead] = useState({ date: new Date().toISOString().slice(0, 10), memo: "", reference: "" });
+  const [head, setHead] = useState({ date: new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }), memo: "", reference: "" });
   const [lines, setLines] = useState([empty(), empty()]);
   useEffect(() => {
     if (open) api.get("/v1/ledger_accounts?limit=500&sort=code").then((r) => setAccounts(r.data.items)).catch(() => {});
   }, [open, api]);
-  const dr = lines.reduce((a, l) => a + Number(l.debit || 0), 0);
-  const cr = lines.reduce((a, l) => a + Number(l.credit || 0), 0);
+  const used = lines.filter((l) => l.account_code);
+  const dr = used.reduce((a, l) => a + Number(l.debit || 0), 0);
+  const cr = used.reduce((a, l) => a + Number(l.credit || 0), 0);
   const balanced = dr > 0 && Math.abs(dr - cr) < 0.005;
   const set = (i, p) => setLines(lines.map((l, j) => (j === i ? { ...l, ...p } : l)));
   const save = async (e) => {

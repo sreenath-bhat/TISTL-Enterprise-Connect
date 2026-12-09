@@ -68,7 +68,7 @@ export default function DocEditor() {
   useEffect(() => {
     api.get("/v1/items?limit=500&sort=sku").then((r) => setItems(r.data.items)).catch(() => {});
     if (id) api.get(`/v1/${entity}/${id}`).then((r) => setDoc(r.data)).catch((e) => toast.error(errMsg(e)));
-    else setDoc({ place_of_supply: orgState, lines: [{ ...blank }] });
+    else setDoc({ place_of_supply: orgState, date: new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }), lines: [{ ...blank }] });
   }, [api, entity, id, orgState]);
 
   const intra = (doc?.place_of_supply || orgState) === orgState;

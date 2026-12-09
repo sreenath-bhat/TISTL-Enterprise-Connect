@@ -157,7 +157,7 @@ export default function AppShell() {
             <UserButton />
           </div>
         </header>
-        <main key={loc.pathname} className="mx-auto max-w-7xl space-y-6 p-4 pb-24 sm:p-6 lg:p-8 lg:pb-8"><Outlet /></main>
+        <main key={loc.pathname} className={`mx-auto min-w-0 overflow-x-hidden ${loc.pathname === "/app/deals/board" ? "max-w-none" : "max-w-7xl"} space-y-6 p-4 pb-24 sm:p-6 lg:p-8 lg:pb-8`}><Outlet /></main>
       </div>
       <nav className="no-print fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-slate-200 bg-white lg:hidden">
         {BOTTOM.map((b) => (

@@ -36,7 +36,8 @@ export default function ProjectDetail({ rec, reload }) {
     try {
       const r = await api.post(`/v1/projects/${rec.id}/actions/bill`, {});
       toast.success(`Draft invoice ${r.data.number} created`);
-      nav(`/app/invoices/${r.data.id}`);
+      if (me.permissions.invoices?.read) nav(`/app/invoices/${r.data.id}`);
+      else { time.reload(); reload(); }
     } catch (e) { toast.error(errMsg(e)); }
   };
   return (

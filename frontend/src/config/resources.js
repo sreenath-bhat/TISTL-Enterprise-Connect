@@ -140,7 +140,7 @@ export const RESOURCES = {
     columns: [{ key: "user_name", label: "Person" }, { key: "project_name", label: "Project" }, { key: "date", type: "date" }, { key: "hours", type: "num" },
       { key: "billable", type: "bool" }, { key: "overlap_flag", label: "Overlap", type: "flag" }, { key: "notes" }, { key: "status", type: "status" }],
     fields: [ref("project_id", "projects", "Project", { required: true }), { key: "date", type: "date", required: true }, { key: "hours", type: "number", required: true },
-      { key: "rate", type: "number", label: "Rate (₹/hr)" }, { key: "billable", type: "checkbox", label: "Billable", default: true }, { key: "notes", type: "textarea" }],
+      { key: "rate", type: "number", label: "Rate (₹/hr)", roles: ["admin", "operations", "finance"] }, { key: "billable", type: "checkbox", label: "Billable", default: true }, { key: "notes", type: "textarea" }],
     statuses: ["draft", "submitted", "approved", "rejected", "billed"],
     actions: [{ name: "submit", label: "Submit", primary: true, when: (r) => ["draft", "rejected"].includes(r.status) },
       { name: "approve", label: "Approve", primary: true, manager: true, when: (r) => r.status === "submitted" },

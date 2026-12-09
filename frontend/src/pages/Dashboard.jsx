@@ -37,7 +37,7 @@ export default function Dashboard() {
     <>
       <PageHeader eyebrow={me.organization?.name} title={`${greet}, ${me.user.name.split(" ")[0]}`} subtitle="Here's how the business is moving today." />
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
-        {stats.map((s, i) => <div key={s.t} style={{ animationDelay: `${i * 40}ms` }} className="fade-up"><Stat label={s.l} value={s.v} hint={s.h} testid={s.t} accent={s.accent} /></div>)}
+        {stats.map((s, i) => <div key={s.t} style={{ animationDelay: `${i * 40}ms` }} className="fade-up min-w-0"><Stat label={s.l} value={s.v} hint={s.h} testid={s.t} accent={s.accent} /></div>)}
       </div>
       <div className="grid gap-6 lg:grid-cols-3">
         {d.revenue_by_month && (

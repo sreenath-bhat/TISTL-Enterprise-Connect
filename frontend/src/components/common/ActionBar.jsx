@@ -15,7 +15,7 @@ export default function ActionBar({ entity, record, actions = [], onDone, extraF
   const visible = actions.filter((a) => (!a.when || a.when(record)) && (!a.manager || manager));
   if (!canWrite || !visible.length) return null;
 
-  const run = async (a, body = {}) => {
+  const run = async (a, body = {}, fromDialog = false) => {
     try {
       const payload = transform[a.name] ? transform[a.name](body) : body;
       if (runOverride) {
@@ -29,7 +29,7 @@ export default function ActionBar({ entity, record, actions = [], onDone, extraF
       onDone?.(r.data);
     } catch (e) {
       if (e?.response?.status === 409 && a.conflict && !body.use_existing && !body.create_new) return setConflict({ a, msg: errMsg(e) });
-      toast.error(errMsg(e));
+      if (!fromDialog) toast.error(errMsg(e));
       throw e;
     }
   };
@@ -48,7 +48,7 @@ export default function ActionBar({ entity, record, actions = [], onDone, extraF
       ))}
       {prompt && (
         <FormDialog open={!!prompt} onOpenChange={(o) => !o && setPrompt(null)} title={prompt.label} testid={`action-${prompt.name}`}
-          fields={extraFields[prompt.name] || [{ ...prompt.prompt, required: true, type: prompt.prompt.type || "textarea" }]} onSubmit={(b) => run(prompt, b)} />
+          fields={extraFields[prompt.name] || [{ ...prompt.prompt, required: true, type: prompt.prompt.type || "textarea" }]} onSubmit={(b) => run(prompt, b, true)} />
       )}
       <AlertDialog open={!!conflict} onOpenChange={(o) => !o && setConflict(null)}>
         <AlertDialogContent className="bg-white" data-testid="conflict-dialog">

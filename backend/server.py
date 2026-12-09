@@ -91,9 +91,14 @@ async def list_records(entity: str, request: Request, member: dict = Depends(cur
     if q.get("q"):
         rx = {"$regex": re.escape(q["q"]), "$options": "i"}
         flt["$or"] = [{f: rx} for f in ENTITIES[entity].get("search", ["name"])]
-    limit = max(1, min(int(q.get("limit", 50)), 500))
-    skip = max(0, int(q.get("skip", 0)))
-    sort = q.get("sort", "-created_at")
+    try:
+        limit = max(1, min(int(q.get("limit", 50)), 500))
+        skip = max(0, int(q.get("skip", 0)))
+    except ValueError:
+        raise HTTPException(422, "limit and skip must be numbers")
+    sort = q.get("sort") or "-created_at"
+    if not re.fullmatch(r"-?[a-z_]+", sort):
+        raise HTTPException(422, "Invalid sort")
     total = await db[entity].count_documents(flt)
     items = await db[entity].find(flt, {"_id": 0}).sort(sort.lstrip("-"), -1 if sort.startswith("-") else 1).skip(skip).limit(limit).to_list(limit)
     return {"items": items, "total": total}
@@ -135,6 +140,8 @@ async def update_record(entity: str, rid: str, body: dict = Body(...), member: d
     changes = {k: v for k, v in body.items() if k not in PROTECTED}
     if e.get("status_editable") and body.get("status") and member["role"] not in e.get("own", set()):
         changes["status"] = body["status"]
+    if entity == "sales_orders" and doc.get("invoice_id"):
+        raise HTTPException(409, "Order is already invoiced and can no longer be edited")
     if entity == "deals" and changes.get("stage") in {"closed_won", "closed_lost"}:
         raise HTTPException(422, "Use Win / Lose actions to close a deal")
     if entity == "deals" and doc["stage"] in {"closed_won", "closed_lost"}:
@@ -189,7 +196,11 @@ async def decide(aid: str, decision: str, body: Decision, member: dict = Depends
         "decided_at": now(), "comment": body.comment}})
     if res.modified_count == 0:
         raise HTTPException(409, "Already decided")
-    await apply_decision(ap, decision, member)
+    try:
+        await apply_decision(ap, decision, member)
+    except HTTPException:
+        await db.approvals.update_one({"id": aid}, {"$set": {"status": "pending", "decided_by": None, "decided_at": None}})
+        raise
     return {"ok": True}
 
 

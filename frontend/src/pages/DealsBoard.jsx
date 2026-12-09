@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { List } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import FormDialog from "@/components/common/FormDialog";
 import { ErrorNote, Loading, PageHeader } from "@/components/common/ui";
 import { errMsg, useApi, useFetch } from "@/lib/api";
 import { compactInr, fdate, label } from "@/lib/format";
@@ -14,6 +15,7 @@ export default function DealsBoard() {
   const nav = useNavigate();
   const { data, error, loading, reload } = useFetch("/v1/deals?limit=500");
   const [drag, setDrag] = useState(null);
+  const [losing, setLosing] = useState(null);
   if (error) return <ErrorNote text={error} />;
   if (loading && !data) return <Loading />;
   const canWrite = me.permissions.deals?.write;
@@ -21,11 +23,8 @@ export default function DealsBoard() {
     if (!canWrite || deal.stage === stage) return;
     try {
       if (stage === "closed_won") await api.post(`/v1/deals/${deal.id}/actions/win`, {});
-      else if (stage === "closed_lost") {
-        const reason = window.prompt("Loss reason (required)");
-        if (!reason) return;
-        await api.post(`/v1/deals/${deal.id}/actions/lose`, { loss_reason: reason });
-      } else await api.patch(`/v1/deals/${deal.id}`, { stage, version: deal.version });
+      else if (stage === "closed_lost") return setLosing(deal);
+      else await api.patch(`/v1/deals/${deal.id}`, { stage, version: deal.version });
       toast.success(`Moved to ${label(stage)}`);
       reload();
     } catch (e) {
@@ -43,7 +42,7 @@ export default function DealsBoard() {
           const col = deals.filter((d) => d.stage === s);
           return (
             <div key={s} data-testid={`board-column-${s}`} onDragOver={(e) => e.preventDefault()} onDrop={() => drag && move(drag, s)}
-              className={`w-72 shrink-0 snap-start rounded-xl border p-3 ${s === "closed_won" ? "border-emerald-200 bg-emerald-50/50" : s === "closed_lost" ? "border-red-100 bg-red-50/40" : "border-slate-200 bg-slate-100/60"}`}>
+              className={`min-w-[240px] flex-1 snap-start rounded-xl border p-3 ${s === "closed_won" ? "border-emerald-200 bg-emerald-50/50" : s === "closed_lost" ? "border-red-100 bg-red-50/40" : "border-slate-200 bg-slate-100/60"}`}>
               <div className="mb-3 flex items-baseline justify-between">
                 <p className="text-xs font-semibold uppercase tracking-wider text-slate-600">{label(s)}</p>
                 <p className="font-num text-xs text-slate-500">{col.length} · {compactInr(col.reduce((a, d) => a + d.amount, 0))}</p>
@@ -61,7 +60,7 @@ export default function DealsBoard() {
                     </div>
                     {!d.stage.startsWith("closed") && canWrite && (
                       <select data-testid={`deal-stage-select-${d.number}`} onClick={(e) => e.stopPropagation()} value={d.stage} onChange={(e) => move(d, e.target.value)}
-                        className="mt-2 w-full rounded border border-slate-200 bg-slate-50 px-2 py-1 text-xs lg:hidden">
+                        className="mt-2 w-full rounded border border-slate-200 bg-slate-50 px-2 py-1 text-xs">
                         {STAGES.map((x) => <option key={x} value={x}>{label(x)}</option>)}
                       </select>
                     )}
@@ -72,6 +71,9 @@ export default function DealsBoard() {
           );
         })}
       </div>
+      <FormDialog open={!!losing} onOpenChange={(o) => !o && setLosing(null)} title={`Mark ${losing?.name || "deal"} as lost`} testid="deal-lose"
+        fields={[{ key: "loss_reason", label: "Loss reason", type: "textarea", required: true }]}
+        onSubmit={async (f) => { await api.post(`/v1/deals/${losing.id}/actions/lose`, f); toast.success("Deal marked lost"); reload(); }} />
     </>
   );
 }

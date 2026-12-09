@@ -142,6 +142,8 @@ async def prepare(entity: str, doc: dict, member: dict, creating: bool):
                                         {"_id": 0, "hours": 1}).to_list(100)
         doc["overlap_flag"] = sum(x["hours"] for x in rows) + h > 12
     if entity == "journals":
+        if any(not l.get("account_code") for l in doc.get("lines") or []):
+            fail(422, "Every journal line needs an account")
         doc["lines"] = [{"account_code": str(l["account_code"]), "account_name": l.get("account_name") or ACCOUNT_NAMES.get(str(l["account_code"]), ""),
                          "debit": r2(l.get("debit")), "credit": r2(l.get("credit"))} for l in doc.get("lines") or []]
         doc["total_debit"] = r2(sum(l["debit"] for l in doc["lines"]))
@@ -167,8 +169,10 @@ def stamp(doc: dict, member: dict):
 async def insert(entity: str, data: dict, member: dict, status: str = None) -> dict:
     e = ENTITIES[entity]
     doc = {k: v for k, v in data.items() if k not in PROTECTED}
-    if entity in {"timesheets", "payments"} and data.get("user_id"):
+    if entity == "timesheets" and data.get("user_id") and member["role"] in {"admin", "operations"}:
         doc["user_id"], doc["user_name"] = data["user_id"], data.get("user_name", "")
+    if entity == "timesheets" and member["role"] == "member":
+        doc.pop("rate", None)
     for f in e.get("required", []):
         if doc.get(f) in (None, "", []):
             fail(422, f"{f.replace('_', ' ').capitalize()} is required")
@@ -282,16 +286,19 @@ def _re(s):
 async def deal_win(d, b, m):
     if d["stage"] == "closed_lost":
         fail(409, "Lost deal cannot be won")
-    fields = {"stage": "closed_won", "probability": 100, "status": "won", "closed_at": today()}
+    if d["stage"] == "closed_won":
+        return d
+    d = await save("deals", d, m, "win", {"stage": "closed_won", "probability": 100, "status": "won", "closed_at": today()})
+    fields = {}
     if not d.get("project_id"):
         prj = await insert("projects", {"name": d["name"], "account_id": d["account_id"], "deal_id": d["id"], "budget": d.get("amount", 0),
                                         "start_date": today(), "manager_name": m.get("name", "")}, m)
         for i, t in enumerate(["Kickoff meeting", "Requirements sign-off", "Delivery", "Client acceptance"]):
             await insert("tasks", {"title": t, "project_id": prj["id"], "order": i}, m)
         fields["project_id"] = prj["id"]
-    if d["stage"] == "closed_won":
-        return d
-    return await save("deals", d, m, "win", fields)
+        await db.deals.update_one({"id": d["id"]}, {"$set": fields})
+        d.update(fields)
+    return d
 
 
 async def deal_lose(d, b, m):
@@ -429,24 +436,44 @@ async def po_bill(d, b, m):
     return await save("purchase_orders", d, m, "bill", {"bill_id": bill["id"]})
 
 
+async def _claim(coll, d, m):
+    return await save(coll, d, m, "post", {"status": "posted", "due_date": d.get("due_date") or _due(30)})
+
+
+async def _journal_or_revert(coll, d, coro):
+    try:
+        return await coro
+    except HTTPException:
+        await db[coll].update_one({"id": d["id"]}, {"$set": {"status": "draft"}, "$inc": {"version": 1}})
+        raise
+
+
+async def _finish_post(coll, d, j):
+    await db[coll].update_one({"id": d["id"]}, {"$set": {"journal_id": j["id"]}})
+    d["journal_id"] = j["id"]
+    return d
+
+
 async def invoice_post(d, b, m):
     if d["status"] != "draft":
         fail(409, "Invoice already posted")
     if not d.get("lines"):
         fail(422, "Add at least one line")
     rev = "4100" if d.get("project_id") else "4000"
-    j = await post_journal(d["date"], f"Invoice {d['number']} - {d.get('account_name')}",
-                           [("1100", d["total"], 0), (rev, 0, d["subtotal"]), ("2100", 0, d["tax_total"])], d["number"], "invoice", m)
-    return await save("invoices", d, m, "post", {"status": "posted", "journal_id": j["id"], "due_date": d.get("due_date") or _due(30)})
+    d = await _claim("invoices", d, m)
+    j = await _journal_or_revert("invoices", d, post_journal(d["date"], f"Invoice {d['number']} - {d.get('account_name')}",
+                           [("1100", d["total"], 0), (rev, 0, d["subtotal"]), ("2100", 0, d["tax_total"])], d["number"], "invoice", m))
+    return await _finish_post("invoices", d, j)
 
 
 async def bill_post(d, b, m):
     if d["status"] != "draft":
         fail(409, "Bill already posted")
     acct = "1200" if d.get("purchase_order_id") else "5100"
-    j = await post_journal(d["date"], f"Bill {d['number']} - {d.get('vendor_name')}",
-                           [(acct, d["subtotal"], 0), ("1300", d["tax_total"], 0), ("2000", 0, d["total"])], d["number"], "bill", m)
-    return await save("bills", d, m, "post", {"status": "posted", "journal_id": j["id"], "due_date": d.get("due_date") or _due(30)})
+    d = await _claim("bills", d, m)
+    j = await _journal_or_revert("bills", d, post_journal(d["date"], f"Bill {d['number']} - {d.get('vendor_name')}",
+                           [(acct, d["subtotal"], 0), ("1300", d["tax_total"], 0), ("2000", 0, d["total"])], d["number"], "bill", m))
+    return await _finish_post("bills", d, j)
 
 
 async def record_payment(body: dict, member: dict, idem_key: str = None) -> dict:
@@ -466,10 +493,15 @@ async def record_payment(body: dict, member: dict, idem_key: str = None) -> dict
         fail(422, f"Amount must be between 0 and outstanding ₹{d['balance']:,.2f}")
     date = body.get("date") or today()
     lines = [("1010", amt, 0), ("1100", 0, amt)] if coll == "invoices" else [("2000", amt, 0), ("1010", 0, amt)]
-    j = await post_journal(date, f"Payment for {d['number']}", lines, d["number"], "payment", member)
     paid = r2(d["amount_paid"] + amt)
     bal = r2(d["total"] - paid)
-    await save(coll, d, member, "payment", {"amount_paid": paid, "balance": bal, "status": "paid" if bal <= 0.001 else "partially_paid"})
+    prev = {"amount_paid": d["amount_paid"], "balance": d["balance"], "status": d["status"]}
+    d = await save(coll, d, member, "payment", {"amount_paid": paid, "balance": bal, "status": "paid" if bal <= 0.001 else "partially_paid"})
+    try:
+        j = await post_journal(date, f"Payment for {d['number']}", lines, d["number"], "payment", member)
+    except HTTPException:
+        await db[coll].update_one({"id": d["id"]}, {"$set": prev, "$inc": {"version": 1}})
+        raise
     p = {"id": new_id(), "tenant_id": TENANT, "number": await next_number("RCPT" if coll == "invoices" else "PAY"),
          "direction": "in" if coll == "invoices" else "out", "invoice_id": body.get("invoice_id"), "bill_id": body.get("bill_id"),
          "document_number": d["number"], "party_name": d.get("account_name") or d.get("vendor_name"), "amount": amt, "date": date,
@@ -511,6 +543,8 @@ async def ts_submit(d, b, m):
 async def ts_approve(d, b, m):
     if m["role"] not in {"admin", "operations"}:
         fail(403, "Only managers can approve time")
+    if d["user_id"] == m["user_id"] and m["role"] != "admin":
+        fail(403, "You cannot approve your own time")
     return await ts_transition(d, m, {"submitted"}, "approved", {"approved_by": m.get("name", "")})
 
 

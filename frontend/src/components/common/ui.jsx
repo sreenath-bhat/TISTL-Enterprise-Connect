@@ -50,7 +50,7 @@ export function PageHeader({ title, subtitle, children, eyebrow }) {
 
 export function Panel({ title, children, action, className = "", testid }) {
   return (
-    <section data-testid={testid} className={`rounded-xl border border-slate-200 bg-white shadow-[0_1px_0_rgba(15,23,42,0.04)] ${className}`}>
+    <section data-testid={testid} className={`min-w-0 rounded-xl border border-slate-200 bg-white shadow-[0_1px_0_rgba(15,23,42,0.04)] ${className}`}>
       {title && (
         <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3 sm:px-5">
           <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-500">{title}</h2>
@@ -72,7 +72,7 @@ export function ErrorNote({ text }) {
 
 export function Stat({ label: l, value, hint, testid, accent }) {
   return (
-    <div data-testid={testid} className={`rounded-xl border bg-white p-4 sm:p-5 fade-up ${accent ? "border-amber-300 ring-1 ring-amber-100" : "border-slate-200"}`}>
+    <div data-testid={testid} className={`min-w-0 rounded-xl border bg-white p-4 sm:p-5 fade-up ${accent ? "border-amber-300 ring-1 ring-amber-100" : "border-slate-200"}`}>
       <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">{l}</p>
       <p className="mt-2 font-num text-xl sm:text-2xl font-bold tracking-tight text-slate-900">{value}</p>
       {hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}
