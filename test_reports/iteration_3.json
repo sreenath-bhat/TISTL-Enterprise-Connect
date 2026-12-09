@@ -1,0 +1,37 @@
+{
+  "summary": "Focused security retest. SEC-002 (CORS) is FIXED. SEC-001 is only PARTLY fixed: member GET list (with or without q search) and GET detail now hide internal notes, and support/admin still see them. But every write endpoint a member can call still returns the full, unredacted ticket doc, internal notes included: POST /actions/reply, /actions/rate, /actions/reopen and PATCH /v1/tickets/{id}. I confirmed this in a real browser: as member, the reply POST response held the support agent's internal note. The UI does not show it because it reloads afterwards, but anyone can read it in DevTools/Network. Existing backend suite: 45/45 pass. New security file: 8/11 pass (the 3 failures are the leak paths). UI regression passes for admin (sign-in via ticket, dashboard, ticket detail with internal note, deals board) and for member (ticket list, detail with internal note hidden and no internal toggle, reply works).",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/v1/tickets/{id}/actions/reply (and /rate, /reopen)", "issue": "SEC-001 not fully fixed: as member, the action response is the unredacted ticket from logic.save(), so thread entries with internal=true leak to the member. Reproduce: member creates a ticket, support posts reply {internal:true}, member posts reply {message:'x'}, and the response body contains the internal note.", "priority": "HIGH"},
+      {"endpoint": "PATCH /api/v1/tickets/{id}", "issue": "Same leak: as member, the PATCH response returns the full thread including internal notes.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "GET /api/v1/tickets/{id}", "issue": "Detail redaction uses t['internal'] (KeyError -> 500 if any legacy or seed thread entry lacks the key); the list uses x.get('internal'). Use .get in both."},
+      {"endpoint": "GET /api/v1/tickets/{id} _history", "issue": "Audit history shown to the member includes 'Support Tester Reply' entries for internal notes. This reveals that an internal note exists (metadata only, not the text). Consider filtering for members."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Ticket reply", "issues": ["Success toast just says 'Reply'; a clearer message would be 'Reply sent'"]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iteration3_security.py", "/app/test_reports/pytest/pytest_results.xml"],
+  "action_items": [
+    "Fix SEC-001 fully: put the member redaction of ticket thread entries in one helper and apply it to EVERY ticket response returned to a member: list, detail, run_action (reply/rate/reopen/resolve), PATCH update_record and create. Running it in run_action/update_record in server.py for entity=='tickets' is enough.",
+    "Use t.get('internal') in the get_record redaction",
+    "Optionally hide internal-note audit entries in _history for members"
+  ],
+  "critical_code_review_comments": [
+    "The redaction is applied per endpoint (list and get only), so new write paths are missed. Centralise it (for example a serialize(entity, doc, member) helper) and call it in all returns.",
+    "CORS: allow_credentials=False with CORS_ORIGINS='*' is correct for Bearer auth. OPTIONS and GET with Origin https://evil.example return ACAO '*' and no Allow-Credentials header."
+  ],
+  "updated_files": ["/app/backend/tests/test_iteration3_security.py"],
+  "success_rate": {"backend": "94% (53/56 incl. new security tests; 3 failures = SEC-001 leak in write responses)", "frontend": "100%"},
+  "seed_data_creation": "Created tickets 'TEST_sec001 ticket' (one per pytest run, 2 runs) and 'TEST_ui_sec ticket' (TKT-00009, id 28b17781-9898-4a2d-ad88-6c9124727775), with TEST_ replies and internal notes. There is no DELETE endpoint for tickets, so they were not removed. Please delete them by id if needed.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run python3 /app/scripts/clerk_tokens.py --ticket first. Run pytest with -n 0 when running a single file (pytest.ini uses xdist). test_iteration3_security.py covers the SEC-001 leak paths (reply/rate/reopen/patch responses) and SEC-002 CORS. Once these pass after the fix, SEC-001 is closed.",
+  "rca of the issue": "SEC-001 residual: server.py redacts internal thread entries only in list_records and get_record. run_action returns the result of the logic.ticket_* handlers, which return save(...) = the full updated doc, and update_record also returns the full doc. A member allowed to reply/rate/reopen/patch their own ticket therefore gets the internal notes back in the response. Fix: redact in run_action and update_record when entity=='tickets' and role=='member'."
+}

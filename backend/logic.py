@@ -591,7 +591,7 @@ async def ticket_reply(d, b, m):
     fields = {"thread": d.get("thread", []) + [entry]}
     if not internal and m["role"] != "member" and not d.get("first_response_at"):
         fields["first_response_at"] = now()
-    return await save("tickets", d, m, "reply", fields)
+    return await save("tickets", d, m, "internal_note" if internal else "reply", fields)
 
 
 async def ticket_resolve(d, b, m):

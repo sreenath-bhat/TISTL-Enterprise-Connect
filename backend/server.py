@@ -52,6 +52,14 @@ async def ensure_indexes():
                 log.error("ensure_indexes(%s.%s): %s", coll, m.document["name"], exc)
 
 
+def redact(entity: str, doc, member: dict):
+    if entity == "tickets" and member["role"] == "member" and isinstance(doc, dict):
+        doc["thread"] = [x for x in doc.get("thread", []) if not x.get("internal")]
+        if "_history" in doc:
+            doc["_history"] = [h for h in doc["_history"] if h.get("action") != "internal_note"]
+    return doc
+
+
 def entity_or_404(entity: str):
     if entity not in ENTITIES:
         raise HTTPException(404, "Unknown resource")
@@ -101,9 +109,8 @@ async def list_records(entity: str, request: Request, member: dict = Depends(cur
         raise HTTPException(422, "Invalid sort")
     total = await db[entity].count_documents(flt)
     items = await db[entity].find(flt, {"_id": 0}).sort(sort.lstrip("-"), -1 if sort.startswith("-") else 1).skip(skip).limit(limit).to_list(limit)
-    if entity == "tickets" and member["role"] == "member":
-        for t in items:
-            t["thread"] = [x for x in t.get("thread", []) if not x.get("internal")]
+    for t in items:
+        redact(entity, t, member)
     return {"items": items, "total": total}
 
 
@@ -124,10 +131,8 @@ async def create_record(entity: str, body: dict = Body(...), member: dict = Depe
 @api.get("/v1/{entity}/{rid}")
 async def get_record(entity: str, rid: str, member: dict = Depends(current_member)):
     doc = await get_doc(entity, rid, access(entity, member))
-    if entity == "tickets" and member["role"] == "member":
-        doc["thread"] = [t for t in doc.get("thread", []) if not t["internal"]]
     history = await db.audit_logs.find({"tenant_id": TENANT, "record_id": rid}, {"_id": 0}).sort("at", -1).to_list(50)
-    return {**doc, "_history": history}
+    return redact(entity, {**doc, "_history": history}, member)
 
 
 @api.patch("/v1/{entity}/{rid}")
@@ -155,7 +160,7 @@ async def update_record(entity: str, rid: str, body: dict = Body(...), member: d
     merged.pop("_history", None)
     await prepare(entity, merged, member, False)
     fields = {k: v for k, v in merged.items() if k not in {"id", "version", "_id"}}
-    return await save(entity, doc, member, "update", fields)
+    return redact(entity, await save(entity, doc, member, "update", fields), member)
 
 
 @api.post("/v1/{entity}/{rid}/actions/{action}")
@@ -164,7 +169,7 @@ async def run_action(entity: str, rid: str, action: str, body: dict = Body(defau
     if not fn:
         raise HTTPException(404, "Unknown action")
     doc = await get_doc(entity, rid, access(entity, member, write=True))
-    return await fn(doc, body or {}, member)
+    return redact(entity, await fn(doc, body or {}, member), member)
 
 
 # ---------- Approvals ----------
