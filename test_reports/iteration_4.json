@@ -1,0 +1,37 @@
+{
+  "summary": "SEC-001 retest. The backend fix is complete: redact() now runs on list, detail, PATCH and every action (reply/rate/reopen). As member, no response holds a thread entry with internal=true, and the browser network capture shows 0 leaks. Support and admin still see internal notes in list, detail and the reply response. The member's _history no longer has 'internal_note' entries while public replies still show as 'reply'; support sees both. A legacy thread entry with no 'internal' key returns 200 for member and support (no KeyError). Full backend suite: 59/59 pass, including the iteration 3 security file (11/11, it had 3 failures before) and the new iteration 4 file (11/11). UI regression passes: as member, the list and ticket detail work, the internal note is hidden, there is no internal toggle, and reply works. As support, the internal note is visible and posting a new one works. ONE ITEM NOT FIXED: the reply toast still says 'Reply', not 'Reply sent'.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/v1/tickets/{id} _history", "issue": "Internal notes posted before this fix were audited as action 'reply', so the member still sees those older 'Support X Reply' audit rows (metadata only, no text). New notes are correctly hidden. A data backfill is optional."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "TicketDetail reply toast", "issue": "Toast still shows 'Reply' (label(name) at TicketDetail.jsx line 22), not 'Reply sent'. The requested change is not in the code. Seen for both member and support.", "selector": "[data-sonner-toast]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Ticket detail (agent)", "issues": ["The 'Internal note' checkbox stays checked after sending. This is a safe default but could confuse; consider resetting it after send."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iteration4_sec001.py",
+    "/app/backend/tests/test_iteration3_security.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "In TicketDetail.jsx act(), use toast.success(name === 'reply' ? (internal ? 'Internal note added' : 'Reply sent') : label(name))"
+  ],
+  "critical_code_review_comments": [
+    "Centralised redact() is applied in list_records, get_record, update_record and run_action. 'thread' is in PROTECTED, so a member PATCH cannot wipe or inject thread entries (verified).",
+    "create_record does not call redact(). This is safe today because prepare() forces thread=[] on create, but add redact there for defence in depth.",
+    "/search and the reports (R-052/053/056) do not include thread content, so there is no leak there."
+  ],
+  "updated_files": ["/app/backend/tests/test_iteration4_sec001.py", "/app/backend/tests/ui_setup_iter4.py"],
+  "success_rate": {"backend": "100% (59/59)", "frontend": "~95% (all flows pass; toast text not updated)"},
+  "seed_data_creation": "Created TEST_it4 tickets (API and UI). Deleted them, with their audit logs, by id. Earlier iterations' TEST_ tickets were left untouched.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Tokens: python3 /app/scripts/clerk_tokens.py --ticket -> /tmp/tokens.json. test_iteration4_sec001.py covers all member ticket response paths plus legacy entries without the 'internal' key (it injects into its own TEST ticket via mongo and cleans up by id). UI login: /sign-in?__clerk_ticket=<ticket>, ticket page /app/tickets/{id}."
+}

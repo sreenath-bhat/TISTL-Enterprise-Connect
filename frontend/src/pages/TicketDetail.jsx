@@ -19,7 +19,7 @@ export default function TicketDetail({ rec, reload }) {
     setBusy(true);
     try {
       await api.post(`/v1/tickets/${rec.id}/actions/${name}`, body);
-      toast.success(label(name));
+      toast.success(name === "reply" ? "Reply sent" : label(name));
       if (name === "reply") setMsg("");
       reload();
     } catch (e) { toast.error(errMsg(e)); } finally { setBusy(false); }
