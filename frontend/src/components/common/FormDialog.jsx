@@ -21,13 +21,13 @@ export function RefSelect({ entity, value, onChange, testid, required, display =
   );
 }
 
-export function MultiRef({ entity, value, onChange, testid }) {
+export function MultiRef({ entity, value, onChange, testid, exclude }) {
   const { api } = useApi();
   const [opts, setOpts] = useState([]);
   useEffect(() => { api.get(`/v1/${entity}?limit=500`).then((r) => setOpts(r.data.items)).catch(() => setOpts([])); }, [api, entity]);
   const [q, setQ] = useState("");
   const sel = value || [];
-  const shown = opts.filter((o) => sel.includes(o.id) || `${o.number || ""} ${o.title || o.name}`.toLowerCase().includes(q.toLowerCase())).slice(0, 30);
+  const shown = opts.filter((o) => o.id !== exclude).filter((o) => sel.includes(o.id) || `${o.number || ""} ${o.title || o.name}`.toLowerCase().includes(q.toLowerCase())).slice(0, 30);
   return (
     <div className="rounded-md border border-slate-200" data-testid={testid}>
       <input className="w-full border-b border-slate-100 px-3 py-2 text-sm outline-none" placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} data-testid={`${testid}-search`} />
@@ -45,7 +45,7 @@ export function MultiRef({ entity, value, onChange, testid }) {
   );
 }
 
-export function Field({ f, value, onChange, prefix }) {
+export function Field({ f, value, onChange, prefix, recordId }) {
   const id = `${prefix}-${f.key.replace(/_/g, "-")}-input`;
   if (f.type === "checkbox")
     return (
@@ -67,7 +67,7 @@ export function Field({ f, value, onChange, prefix }) {
         {f.options.map((o) => <option key={o} value={o}>{f.display?.[o] || (typeof o === "number" ? `${o}` : label(o))}</option>)}
       </select>
     );
-  else if (f.type === "refs") input = <MultiRef testid={id} entity={f.entity} value={value} onChange={onChange} />;
+  else if (f.type === "refs") input = <MultiRef testid={id} entity={f.entity} value={value} onChange={onChange} exclude={recordId} />;
   else if (f.type === "ref") input = <RefSelect testid={id} entity={f.entity} value={value} onChange={onChange} required={f.required} />;
   else if (f.type === "textarea")
     input = <textarea data-testid={id} rows={4} className={inputCls} value={value ?? ""} required={f.required} onChange={(e) => onChange(e.target.value)} />;
@@ -112,7 +112,7 @@ export default function FormDialog({ open, onOpenChange, title, fields, initial,
         <DialogHeader><DialogTitle>{title}</DialogTitle></DialogHeader>
         <form onSubmit={submit} className="space-y-5">
           <div className="grid gap-4 sm:grid-cols-2">
-            {visible.map((f) => <Field key={f.key} f={f} prefix={testid} value={form[f.key]} onChange={(v) => setForm((s) => ({ ...s, [f.key]: v }))} />)}
+            {visible.map((f) => <Field key={f.key} f={f} prefix={testid} recordId={initial?.id} value={form[f.key]} onChange={(v) => setForm((s) => ({ ...s, [f.key]: v }))} />)}
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)} data-testid={`${testid}-form-cancel`}>Cancel</Button>

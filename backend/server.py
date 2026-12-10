@@ -62,6 +62,10 @@ def redact(entity: str, doc, member: dict):
         doc["thread"] = [x for x in doc.get("thread", []) if not x.get("internal")]
         if "_history" in doc:
             doc["_history"] = [h for h in doc["_history"] if h.get("action") != "internal_note"]
+    if entity == "library_documents" and member["role"] not in {"admin", "hr"} and isinstance(doc, dict) and doc.get("published"):
+        p = doc["published"]
+        doc.update(file_id=p["file_id"], filename=p.get("filename", ""), doc_version=p["doc_version"], approved_by=p.get("approved_by"),
+                   approved_at=p.get("approved_at"), status="approved" if doc.get("status") != "archived" else "archived", versions=[], change_note="")
     return doc
 
 
@@ -190,7 +194,8 @@ async def list_approvals(status: str = "pending", member: dict = Depends(current
         flt["$or"] = [{"approver_role": {"$in": list(roles)}}, {"requested_by": member["user_id"]}]
     items = await db.approvals.find(flt, {"_id": 0}).sort("created_at", -1).to_list(200)
     for a in items:
-        a["can_decide"] = a["status"] == "pending" and (member["role"] == "admin" or (a["approver_role"] in roles and a["requested_by"] != member["user_id"]))
+        a["can_decide"] = a["status"] == "pending" and (member["role"] == "admin" or (a["approver_role"] in roles and a["requested_by"] != member["user_id"])) \
+            and not any(st.get("by_id") == member["user_id"] and st.get("decision") == "approve" for st in a.get("steps") or [])
     return items
 
 

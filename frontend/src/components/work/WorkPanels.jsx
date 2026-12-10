@@ -76,10 +76,10 @@ export function TaskPanel({ rec, reload }) {
 
 export function DocumentPanel({ rec, reload }) {
   const { api, me } = useApi();
-  const { data, error } = useFetch(`/documents/${rec.id}/acknowledgements`, [rec.id, rec.version]);
+  const { data, error, reload: reloadAcks } = useFetch(`/documents/${rec.id}/acknowledgements`, [rec.id, rec.version, rec.ack_count]);
   const [note, setNote] = useState("");
   const manager = ["admin", "hr"].includes(me.user.role) && !me.user.read_only;
-  const ack = async () => { try { await api.post(`/documents/${rec.id}/acknowledge`); toast.success("Acknowledged"); reload(); } catch (e) { toast.error(errMsg(e)); } };
+  const ack = async () => { try { await api.post(`/documents/${rec.id}/acknowledge`); toast.success("Acknowledged"); reloadAcks(); reload(); } catch (e) { toast.error(errMsg(e)); } };
   const upload = async (file) => {
     if (!file) return;
     try { const f = await uploadFile(api, file); await api.post(`/v1/library_documents/${rec.id}/actions/new_version`, { file_id: f.file_id, filename: f.filename, change_note: note }); toast.success("New version uploaded — approve it to publish"); setNote(""); reload(); }
@@ -90,7 +90,7 @@ export function DocumentPanel({ rec, reload }) {
       <Panel title={rec.published ? `Acknowledgement · published v${rec.published.doc_version}` : "Acknowledgement"} testid="doc-ack-panel">
         <div className="space-y-3 p-4 text-sm">
           {error && <p className="text-red-600">{error}</p>}
-          {rec.published && <button className="font-medium text-yellow-700 hover:underline" onClick={() => openFile(api, rec.published.file_id)} data-testid="doc-open-published">Open published version (v{rec.published.doc_version})</button>}
+          {rec.published && <button className="block font-medium text-yellow-700 hover:underline" onClick={() => openFile(api, rec.published.file_id)} data-testid="doc-open-published">Open published version (v{rec.published.doc_version})</button>}
           {!rec.published ? <p className="text-slate-500">Acknowledgements open once the document is approved.</p>
             : data?.acknowledged ? <p className="flex items-center gap-1.5 font-medium text-emerald-700" data-testid="doc-acknowledged"><CheckCircle2 className="h-4 w-4" />You acknowledged this version.</p>
             : <Button onClick={ack} className="bg-yellow-400 text-slate-900 hover:bg-yellow-300" data-testid="doc-acknowledge-button">I have read and understood this document</Button>}

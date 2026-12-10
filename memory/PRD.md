@@ -53,3 +53,14 @@
 - Iteration 7: 141/141 pass. Follow-ups done: reminder & banner use the same IST calendar-day count (7 days = "7 days"); Form 16 partial-year note; PayU callback reverse hash supports additional_charges.
 - Test notes: managed email returns 429 when suites run repeatedly (environmental); test_iteration7_reminders_unit.py passes standalone but clashes with event loop in a combined run.
 - Demo org subscription reset to Premium yearly until 2027-12-08.
+
+## 2026-12-10 — Assessment Phase 1 + top Phase 3 modules, branding, company SSO
+- Backup before changes: /app/backups/enterprise-connect-20261210-1403.tgz (code) + db-*.archive (mongodump).
+- New docs stored in /root/ecdocs (PRD, BRD, ERP assessment xlsx → assess.txt).
+- Workspace (always-on module "work"): My inbox (/api/inbox), universal tasks (assignee, subtasks, dependencies, recurrence, checklist, comments, overdue escalation), document library (versions, approve/publish, published version stays visible during revision, read-&-acknowledge), configurable multi-level approval rules + delegations + escalation, master data (cost centres, locations, units, tax codes; duplicate checks).
+- Phase 3: recruitment (requisitions → approval, candidates, interviews, offer, hire → employee + onboarding tasks), travel & expenses (claims/advances, policy limits, receipts, approval, settle → journal with advance offset, no self-settle), assets (tagging, allocation, maintenance, depreciation, disposal journal), contracts (approval, activate, renew, terminate, renewal tasks/expiry via cron).
+- Daily cron .emergent/crons.yml "daily-ops" → /api/cron/daily-ops.
+- Branding: per-company hex primary + sidebar colours (CSS vars, auto contrast text), logo upload shown right of app name (h-8 w-8) only when uploaded; public logo endpoint /api/public/logo/{file_id}.
+- SSO: login page "Sign in with company SSO" (discover by email domain). Google Workspace live via managed Clerk Google + JIT provisioning by domain. Microsoft/Okta config stored but NOT live (status setup_pending; needs own IdP integration). Public domains blocked; tenant admins may only claim own email domain.
+- Tests: iteration_8 & 9 (≈99% backend). Backend pytest uses xdist → occasional cross-test flakiness (billing unit, search dashboard pass alone).
+- Backlog: Phase 2 (3-way match, bank reconciliation, credit notes, project billing, SLA escalation), G12 integrations mgmt, remaining Phase 3 modules (compliance calendar, field service, facilities, etc.), shadcn date picker, Stripe (skipped by user).

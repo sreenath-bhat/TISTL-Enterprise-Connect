@@ -111,7 +111,9 @@ async def after_task_done(t, m):
     if not days or t.get("next_task_id"):
         return
     due = date.fromisoformat(t["due_date"]) if t.get("due_date") else date.today()
-    nxt = await insert("tasks", {k: t.get(k) for k in ("title", "description", "priority", "project_id", "assignee_id", "recurrence", "team")}
+    active = t.get("assignee_id") and await db.users.find_one({"user_id": t["assignee_id"], "tenant_id": tenant(), "status": {"$ne": "revoked"}}, {"_id": 1})
+    nxt = await insert("tasks", {k: t.get(k) for k in ("title", "description", "priority", "project_id", "recurrence", "team")}
+                       | {"assignee_id": t["assignee_id"] if active else m["user_id"]}
                        | {"due_date": (due + timedelta(days=days)).isoformat(), "checklist": [{"text": c["text"], "done": False} for c in t.get("checklist", [])],
                           "recurs_from": t["id"]}, m)
     await db.tasks.update_one({"id": t["id"]}, {"$set": {"next_task_id": nxt["id"]}})
@@ -154,7 +156,8 @@ async def doc_approve(d, b, m):
     if d["status"] != "draft":
         fail(409, "Only draft versions can be approved")
     pub = {"doc_version": d.get("doc_version", 1), "file_id": d["file_id"], "filename": d.get("filename", ""), "approved_by": m.get("name", ""), "approved_at": now()}
-    return await save("library_documents", d, m, "approve", {"status": "approved", "approved_by": m.get("name", ""), "approved_at": pub["approved_at"], "published": pub})
+    return await save("library_documents", d, m, "approve", {"status": "approved", "approved_by": m.get("name", ""), "approved_at": pub["approved_at"], "published": pub,
+                                                             **({"ack_count": 0} if (d.get("published") or {}).get("doc_version") != pub["doc_version"] else {})})
 
 
 async def doc_new_version(d, b, m):
@@ -163,7 +166,7 @@ async def doc_new_version(d, b, m):
     prev = {k: d.get(k) for k in ("doc_version", "file_id", "filename", "status", "approved_by", "approved_at", "change_note")}
     return await save("library_documents", d, m, "new_version", {
         "versions": [*d.get("versions", []), prev], "doc_version": d.get("doc_version", 1) + 1,
-        "file_id": b["file_id"], "filename": b.get("filename", ""), "change_note": b.get("change_note", ""), "status": "draft", "ack_count": 0,
+        "file_id": b["file_id"], "filename": b.get("filename", ""), "change_note": b.get("change_note", ""), "status": "draft",
         "approved_by": None, "approved_at": None})  # published version stays visible until this draft is approved
 
 

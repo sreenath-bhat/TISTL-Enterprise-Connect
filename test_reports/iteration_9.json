@@ -1,0 +1,49 @@
+{
+  "summary": "Retested the iteration 8 fixes on backend and UI. 6 of the 7 fixes are verified. FIX 2 is only partly working: completing a recurring task whose assignee is 'system' or a revoked user still returns 422, and it leaves the task half-done. FIX 1 works, but the renewal task gets assignee_id 'system' instead of being unassigned. I found and fixed one CRITICAL security bug in GET /api/files/{fid}: once any library document was published, any member could download any file in the tenant. Full backend suite: 186 of 187 passed (the 1 failure is the recurring-task bug). test_iteration4_sec001 legacy failed once under xdist and passed when rerun. The reminders unit test passed 3/3 and the new SSO unit test passed 5/5. UI checks passed: Master data header, theme text colour, depends-on picker, member published-version view, approvals 409 toast, SSO discovery and redirect. The UI also has a few minor bugs.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "GET /api/files/{fid}", "issue": "FIXED BY TESTER. The query was built as {**match, **access(ent, member)}, so the library_documents reader_filter key 'published.file_id': {$exists: true} replaced 'published.file_id': fid. As soon as one non-archived document was published, any member could download ANY file in the tenant: expense receipts, contracts, candidate CVs, draft files. Reproduced: a member got 200 on a private finance file. Changed to {'tenant_id':..., '$and': [match, access(ent, member)]}. This also stops the team_field $or from replacing the file $or. The regression test is test_member_cannot_download_unrelated_file_when_doc_published.", "priority": "CRITICAL"},
+      {"endpoint": "POST /api/v1/tasks/{id}/actions/complete", "issue": "FIX 2 is incomplete for recurring tasks. When a task has recurrence weekly/daily/monthly and assignee_id 'system' or a revoked user, after_task_done() calls insert('tasks', {... assignee_id: 'system'}). That is a create, so prepare_work runs _user('system') and returns 422 'Selected person is not an active user'. _task_status has already saved status=done, so the task ends up done with no next occurrence, and the client sees an error. Seeded task TSK-00010 'Weekly cash-flow review' (weekly, assignee system) hits this. Fix: in after_task_done, do not carry over an inactive assignee (fall back to '' or to the completer), or skip validation for this system-generated insert.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "contract_reminders (cron daily-ops)", "issue": "The renewal task is created with assignee_id='system', not unassigned. The owner lookup fails and passes '', and then prepare_work's `elif creating` branch assigns it to sysm.user_id = c['created_by'] = 'system'. No user sees it in their inbox until it becomes overdue and escalates to admin. The same thing happens if the owner is revoked. Suggest assigning it to an active admin, or setting assignee_id after insert."},
+      {"endpoint": "GET /api/approvals", "issue": "can_decide is still true for a user who already approved an earlier level. The UI shows an Approve button that always returns 409. Also, in a tenant with only one admin, if the admin approves level 1 (finance) of a finance→admin chain, the request can never be finished. It needs another admin or a reject."},
+      {"endpoint": "doc_new_version", "issue": "ack_count is reset to 0 when a draft version is uploaded, but the published version (and its acks) does not change. Admin/HR then see a count that does not match the published version's ack list."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "WorkPanels DocPanels (acknowledge)", "issue": "After the member clicks 'I have read and understood', the toast shows and ack_count becomes 1, but the panel still shows the acknowledge button and never switches to 'You acknowledged this version'. useFetch deps are [rec.id, rec.version] and acknowledging does not bump the version. Add rec.ack_count to the deps or refetch inside ack().", "selector": "[data-testid='doc-acknowledged']", "priority": "MEDIUM"},
+      {"component": "GenericDetail for library_documents (member view)", "issue": "While v2 is a draft, a member sees the header badge 'Draft', Filename 'TEST_ui_v2.pdf' and Doc version '2', which describe the unpublished draft. The member can only open v1. The member should see the published metadata, or these draft fields should be hidden.", "selector": "[data-testid='record-status'], [data-testid='field-filename'], [data-testid='field-doc_version']", "priority": "LOW"},
+      {"component": "Task edit dialog Depends on (MultiRef)", "issue": "The task being edited appears as an option for its own dependency (backend rejects it with 422). Filter out the current record id.", "selector": "[data-testid='edit-tasks-depends-on-input-opt-TSK-xxxxx']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Document detail Acknowledgement panel", "issues": ["The 'Open published version (v1)' link and the acknowledge button have no gap between them. Put them on separate lines or add margin."]},
+      {"screen": "Task edit dialog", "issues": ["Due Date uses the native browser date picker (mm/dd/yyyy) instead of the shadcn calendar."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iteration9_fixes.py", "/app/backend/tests/test_iteration9_sso_unit.py", "/app/test_reports/pytest/pytest_results_iter9.xml"],
+  "action_items": [
+    "HIGH: Fix recurring task completion when the assignee is 'system' or revoked (after_task_done → insert validates the assignee). Without this fix the task stays done with no next occurrence and a 422 is returned. Consider saving status only after the next occurrence is created, or doing both in one step.",
+    "Review the tester's security fix in platform_api.py download() ($and of match + access) and keep it.",
+    "Make cron renewal tasks really unassigned (or assign them to an active admin) instead of assignee 'system'.",
+    "DocPanels: refetch acknowledgements after ack (add rec.ack_count to the useFetch deps). Show published metadata to members. Add spacing between the open link and the ack button.",
+    "Set can_decide=false in /api/approvals when the user already approved an earlier level. Exclude the current task from the Depends on options.",
+    "The older suite test_enterprise_connect.py leaves TEST_ projects and leads behind (currently 107 TEST_ projects, 36 TEST_ leads, 2 TEST_ tickets in tistl-demo). Add id-based cleanup."
+  ],
+  "critical_code_review_comments": [
+    "platform_api.download: never spread an access() filter dict into a query that already has its own keys on the same field or on $or. Use $and.",
+    "workspace._task_status saves done before after_task_done can fail, so a failure leaves partial state.",
+    "modules.contract_reminders: sysm uses created_by as user_id. Any insert that defaults fields from member (assignee) inherits 'system'.",
+    "PUBLIC_DOMAINS is an exact-match list. Subdomains of public domains and other free providers (e.g. gmx.de, web.de, qq.com, 163.com) are not covered. There is no DNS TXT ownership check yet, though tenant admins are now limited to their own email domain."
+  ],
+  "updated_files": ["/app/backend/platform_api.py", "/app/backend/tests/test_iteration9_fixes.py", "/app/backend/tests/test_iteration9_sso_unit.py"],
+  "success_rate": {"backend": "99% (186/187 suite + 5/5 SSO unit + 3/3 reminders unit); 1 real bug (recurring system task) + 1 critical security bug fixed by tester", "frontend": "90% (all requested FIX 7 checks pass; ack panel refresh bug)"},
+  "seed_data_creation": "None. The cron run created renewal task TSK-00048 for seeded contract CT-00002 (expected output, kept). All other TEST_ data was removed by id: library docs, files, tasks, claims, approvals, delegations, TEST orgs. I also deleted TEST_task TSK-00074 and project 'TEST_Prj 322251', which test_enterprise_connect.py left behind during my run. Demo org theme_primary, theme_sidebar, logo_file_id and sso are unset. Before testing, sso was enabled with domain infosys.com; it has been removed as requested. A debugging PATCH touched 4 seeded tasks (TSK-00008..00011); their description and version were restored, but updated_at changed.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run python3 /app/scripts/clerk_tokens.py --ticket before each UI login. Sessions do not persist between browser_automation calls; inside the script, call the token script through subprocess and log in with a ticket. Run test_iteration9_sso_unit.py and test_iteration7_reminders_unit.py alone with -n 0. The task edit dialog testids are edit-tasks-depends-on-input(-search|-opt-TSK-xxxxx), and the submit button is edit-tasks-form-submit. TestSystemTasks[weekly] fails until the recurring-task fix lands. test_iteration4_sec001::test_legacy_entry_without_internal_key failed once under xdist and passed when rerun, so it is flaky.",
+  "flaky_tests": ["test_iteration4_sec001.py::test_legacy_entry_without_internal_key (failed 1/2 runs under xdist parallelism, passes alone)"],
+  "rca of the issue": "File leak: Python dict merge order. In {**{'published.file_id': fid}, **{'status': {'$ne': 'archived'}, 'published.file_id': {'$exists': True}}} the second dict's key wins, so the file-id constraint disappeared. Repro: HR publishes any doc, finance uploads a private file, member GETs /api/files/<that id> and gets 200. Mitigated by using $and. Recurring task: after_task_done → insert(create=True) → prepare_work validates assignee_id 'system' → 422 after the task was already marked done."
+}
