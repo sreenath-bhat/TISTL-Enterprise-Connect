@@ -15,7 +15,7 @@ router = APIRouter(prefix="/api")
 log = logging.getLogger(__name__)
 ALL = set(ROLES)
 ADMIN_FIN = {"admin", "finance"}
-APPROVABLE = {"quotes", "purchase_orders", "expense_claims", "job_requisitions", "contracts"}
+APPROVABLE = {"quotes", "purchase_orders", "expense_claims", "job_requisitions", "contracts", "credit_notes"}
 RECURRENCE = {"none": None, "daily": 1, "weekly": 7, "monthly": 30}
 SSO_PROVIDERS = {"google", "microsoft", "okta"}
 PUBLIC_DOMAINS = {"gmail.com", "googlemail.com", "yahoo.com", "yahoo.co.in", "outlook.com", "hotmail.com", "live.com", "msn.com", "icloud.com", "me.com",
@@ -62,7 +62,7 @@ async def prepare_work(entity, doc, member, creating):
             doc["parent_title"] = (await get_doc("tasks", doc["parent_id"]))["title"]
         doc["checklist"] = [{"text": str(c.get("text", ""))[:200], "done": bool(c.get("done"))} for c in doc.get("checklist") or [] if c.get("text")]
         doc.setdefault("comments", [])
-        if doc.get("status") not in {"todo", "in_progress", "blocked", "done"}:
+        if doc.get("status") not in {"todo", "in_progress", "review", "blocked", "done"}:
             fail(422, "Unknown task status")
         if doc["status"] in {"in_progress", "done"} and deps:
             open_deps = await db.tasks.find({"tenant_id": tenant(), "id": {"$in": deps}, "status": {"$ne": "done"}}, {"_id": 0, "title": 1}).to_list(50)
@@ -206,6 +206,18 @@ async def acknowledgements(did: str, member: dict = Depends(current_member)):
 # ---------- Inbox ----------
 @router.get("/inbox")
 async def inbox(member: dict = Depends(current_member)):
+    out = await build_inbox(member)
+    u = await db.users.find_one({"user_id": member["user_id"]}, {"_id": 0, "digest_opt_out": 1})
+    return {**out, "digest": not (u or {}).get("digest_opt_out")}
+
+
+@router.put("/me/digest")
+async def set_digest(body: dict = Body(...), member: dict = Depends(current_member)):
+    await db.users.update_one({"user_id": member["user_id"]}, {"$set": {"digest_opt_out": not bool(body.get("enabled"))}})
+    return {"digest": bool(body.get("enabled"))}
+
+
+async def build_inbox(member):
     t, uid, email, role = tenant(), member["user_id"], (member.get("email") or "").lower(), member["role"]
     out, td = [], today()
 
@@ -232,7 +244,8 @@ async def inbox(member: dict = Depends(current_member)):
     if role in {"admin", "support"}:
         for x in await db.tickets.find({"tenant_id": t, "status": {"$in": ["open", "pending"]}, "$or": [{"assignee_id": uid}, {"assignee_id": {"$in": [None, ""]}}]},
                                        {"_id": 0}).limit(50).to_list(50):
-            add("ticket", f"{x['number']} {x['subject']}", f"/app/tickets/{x['id']}", (x.get("resolution_due") or "")[:10], x["priority"])
+            add("ticket", f"{x['number']} {x['subject']}", f"/app/tickets/{x['id']}", (x.get("resolution_due") or "")[:10],
+                x["priority"] + (f" · SLA {x['sla_breach'].replace('_', ' ')} breached" if x.get("sla_breach") else ""), bool(x.get("escalated")))
     for x in await db.library_documents.find({"tenant_id": t, "status": {"$ne": "archived"}, "published.file_id": {"$exists": True}, "requires_ack": True}, {"_id": 0}).to_list(200):
         v = x["published"]["doc_version"]
         if not await db.doc_acks.find_one({"_id": f"{x['id']}:{v}:{uid}"}):
@@ -260,9 +273,17 @@ def _domains(raw) -> list:
     return out
 
 
+def _public_sso(sso: dict) -> dict:
+    out = {k: v for k, v in sso.items() if k != "client_secret"}
+    out["has_client_secret"] = bool(sso.get("client_secret"))
+    return out
+
+
 @router.get("/sso")
-async def sso_get(member: dict = Depends(require_role("admin"))):
-    return (await get_org()).get("sso") or {"enabled": False, "provider": "google", "domains": [], "auto_provision": True, "default_role": "member"}
+async def sso_get(request: Request, member: dict = Depends(require_role("admin"))):
+    from billing import app_url
+    sso = (await get_org()).get("sso") or {"enabled": False, "provider": "google", "domains": [], "auto_provision": True, "default_role": "member"}
+    return {**_public_sso(sso), "redirect_uri": f"{app_url(request)}/api/sso/oidc/callback"}
 
 
 @router.put("/sso")
@@ -281,16 +302,21 @@ async def sso_put(body: dict = Body(...), member: dict = Depends(require_role("a
         fail(403, f"You can only claim your own company domain ({own}). Ask the platform administrator to add other domains.")
     if body.get("enabled") and not domains:
         fail(422, "Add at least one company email domain")
+    prev = (await get_org()).get("sso") or {}
+    secret = (body.get("client_secret") or "").strip() or (prev.get("client_secret") if prev.get("provider") == body["provider"] else "")
+    if body["provider"] != "google" and body.get("enabled"):
+        if not (body.get("issuer_url") or "").strip().startswith("https://") or not (body.get("client_id") or "").strip() or not secret:
+            fail(422, "Enter the issuer URL (https://…), client ID and client secret from your identity provider")
     clash = await db.organizations.find_one({"tenant_id": {"$ne": tenant()}, "sso.enabled": True, "sso.domains": {"$in": domains}}, {"_id": 0, "name": 1})
     if clash and domains:
         fail(409, "One of these domains is already claimed by another organisation")
     sso = {"enabled": bool(body.get("enabled")), "provider": body["provider"], "domains": domains, "auto_provision": bool(body.get("auto_provision", True)),
            "default_role": body.get("default_role", "member"), "issuer_url": (body.get("issuer_url") or "").strip(),
-           "client_id": (body.get("client_id") or "").strip(), "metadata_url": (body.get("metadata_url") or "").strip(),
-           "status": "live" if body["provider"] == "google" else "setup_pending", "updated_at": now()}
+           "client_id": (body.get("client_id") or "").strip(), "client_secret": secret,
+           "status": "live" if body["provider"] == "google" or secret else "setup_pending", "updated_at": now()}
     await db.organizations.update_one({"tenant_id": tenant()}, {"$set": {"sso": sso}})
     await audit(member, "configure_sso", "organizations", tenant(), f"{sso['provider']} · {', '.join(domains)} · {'on' if sso['enabled'] else 'off'}")
-    return sso
+    return _public_sso(sso)
 
 
 @router.post("/public/sso/discover")

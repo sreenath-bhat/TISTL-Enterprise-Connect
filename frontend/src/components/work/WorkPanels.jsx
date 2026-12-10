@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { toast } from "sonner";
-import { CheckCircle2, FileUp, MessageSquare, Plus, Trash2 } from "lucide-react";
+import { Camera, CheckCircle2, FileUp, MessageSquare, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import DataTable from "@/components/common/DataTable";
 import { Panel } from "@/components/common/ui";
@@ -131,5 +131,53 @@ export function AssetPanel({ rec }) {
       <DataTable testid="asset-movements-table" rows={[...(rec.movements || [])].reverse()}
         columns={[{ key: "kind", type: "label", label: "Event" }, { key: "custodian", label: "Custodian" }, { key: "note" }, { key: "by" }, { key: "at", label: "When", type: "date" }]} />
     </Panel>
+  );
+}
+
+export function ScanReceiptButton() {
+  const { api } = useApi();
+  const [busy, setBusy] = useState(false);
+  const go = async (file) => {
+    if (!file) return;
+    if (!file.type.startsWith("image/")) return toast.error("Choose a photo (JPG, PNG or WEBP)");
+    setBusy(true);
+    try {
+      const f = await uploadFile(api, file);
+      const r = await api.post("/expenses/scan", { file_id: f.file_id }, { timeout: 120000 });
+      toast.success(`Draft claim ${r.data.number} created — check the details and submit`);
+      window.location.assign(`/app/expense_claims/${r.data.id}`);
+    } catch (e) { toast.error(errMsg(e)); } finally { setBusy(false); }
+  };
+  return (
+    <label className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-yellow-400 bg-yellow-50 px-3 py-2 text-sm font-semibold text-slate-900 hover:bg-yellow-100 ${busy ? "pointer-events-none opacity-60" : ""}`} data-testid="scan-receipt-button">
+      <Camera className="h-4 w-4" />{busy ? "Reading receipt…" : "Scan receipt"}
+      <input type="file" accept="image/*" capture="environment" className="hidden" data-testid="scan-receipt-input" onChange={(e) => go(e.target.files?.[0])} />
+    </label>
+  );
+}
+
+export function ProjectMoney({ rec }) {
+  const { me } = useApi();
+  const { data } = useFetch(`/projects/${rec.id}/financials`, [rec.id, rec.version]);
+  const ms = useFetch(me.permissions.project_milestones?.read ? `/v1/project_milestones?project_id=${rec.id}&limit=50` : null, [rec.id]);
+  if (!data) return null;
+  const money = (v) => `₹${Number(v || 0).toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
+  return (
+    <div className="grid gap-6 lg:grid-cols-2">
+      <Panel title="Project profitability" testid="project-financials">
+        <dl className="grid grid-cols-2 gap-4 p-4 text-sm sm:grid-cols-3">
+          {[["Billed revenue", data.revenue, "fin-revenue"], ["Outstanding", data.outstanding, "fin-outstanding"], ["Labour cost", data.labour_cost, "fin-labour"],
+            ["Expenses", data.expenses, "fin-expenses"], ["Margin", data.margin, "fin-margin"], ["Milestones to bill", data.milestones_pending, "fin-milestones"]].map(([l, v, t]) => (
+            <div key={t}><dt className="text-xs uppercase tracking-wider text-slate-400">{l}</dt><dd className={`font-num font-semibold ${t === "fin-margin" && v < 0 ? "text-red-600" : "text-slate-900"}`} data-testid={t}>{money(v)}</dd></div>
+          ))}
+        </dl>
+        <p className="px-4 pb-3 text-xs text-slate-500">Margin {data.margin_pct}% · labour at ₹{data.cost_rate}/h · {data.unbilled_hours} approved hours not yet billed</p>
+      </Panel>
+      <Panel title="Billing milestones" testid="project-milestones-panel">
+        {ms.data?.items?.length ? <DataTable testid="project-milestones-table" rows={ms.data.items} onRowClick={(r) => window.location.assign(`/app/project_milestones/${r.id}`)}
+          columns={[{ key: "name" }, { key: "amount", type: "inr" }, { key: "due_date", type: "date" }, { key: "status", type: "status" }]} />
+          : <p className="p-4 text-sm text-slate-500">No milestones yet. Add them under Projects › Milestones.</p>}
+      </Panel>
+    </div>
   );
 }

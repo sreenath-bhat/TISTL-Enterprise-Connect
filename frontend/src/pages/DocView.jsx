@@ -27,7 +27,9 @@ const ACTIONS = {
     { name: "receive", label: "Goods receipt", primary: true, when: (r) => ["approved", "partially_received"].includes(r.status) },
     { name: "bill", label: "Create vendor bill", when: (r) => ["received", "partially_received"].includes(r.status) && r.lines.some((l) => (l.received_qty || 0) > (l.billed_qty || 0)) }],
   invoices: [{ name: "post", label: "Post to ledger", primary: true, when: (r) => r.status === "draft", confirm: "Posting is final: the invoice becomes immutable and a journal is created." }],
-  bills: [{ name: "post", label: "Post to ledger", primary: true, when: (r) => r.status === "draft", confirm: "Posting is final and creates an Accounts Payable journal." }],
+  bills: [{ name: "check_match", label: "Check 3-way match", when: (r) => r.status === "draft" && r.purchase_order_id },
+    { name: "post", label: "Post to ledger", primary: true, when: (r) => r.status === "draft",
+      fields: [{ key: "override_reason", label: "Override reason (finance only — needed only if the 3-way match fails)" }] }],
 };
 
 function PaymentButton({ entity, rec, reload }) {
@@ -68,6 +70,13 @@ export default function DocView({ entity, rec, reload }) {
           <Button size="sm" variant="outline" data-testid="doc-print-button" onClick={() => window.print()}><Printer className="mr-1.5 h-4 w-4" />Print / PDF</Button>
         </div>
       </PageHeader>
+      {entity === "bills" && rec.match && rec.match.status !== "no_po" && (
+        <div className={`no-print rounded-lg border p-4 text-sm ${rec.match.status === "matched" ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-red-200 bg-red-50 text-red-900"}`} data-testid="bill-match-result">
+          <p className="font-semibold">3-way match ({rec.match.po_number} · goods receipt · bill): {rec.match.status === "matched" ? "Matched" : "Exception"}{rec.match.override_reason && ` — overridden by ${rec.match.overridden_by}: “${rec.match.override_reason}”`}</p>
+          {rec.match.issues?.map((i) => <p key={i}>• {i}</p>)}
+        </div>
+      )}
+      {entity === "invoices" && rec.credited > 0 && <p className="no-print text-sm text-slate-600" data-testid="invoice-credited">Credit notes applied: ₹{rec.credited.toLocaleString("en-IN")}</p>}
       <Panel className="print-area" testid="doc-sheet">
         <div className="grid gap-6 border-b border-slate-100 p-5 sm:grid-cols-3 sm:p-6">
           <div>

@@ -15,3 +15,19 @@ crons:
     endpoint: "{{BASE_URL}}/api/cron/daily-ops"
     method: POST
     enabled: true
+  - name: sla-escalation
+    description: "Escalates support tickets whose first-response or resolution deadline has passed (every 15 minutes)"
+    cron: "*/15 * * * *"
+    timezone: "Asia/Kolkata"
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    endpoint: "{{BASE_URL}}/api/cron/sla-escalation"
+    method: POST
+    enabled: true
+  - name: inbox-digest
+    description: "Weekday 8:00 IST email to each person with overdue tasks or pending approvals"
+    cron: "0 8 * * 1-5"
+    timezone: "Asia/Kolkata"
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    endpoint: "{{BASE_URL}}/api/cron/inbox-digest"
+    method: POST
+    enabled: true

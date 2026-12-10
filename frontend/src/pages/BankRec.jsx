@@ -1,0 +1,74 @@
+import { useState } from "react";
+import { toast } from "sonner";
+import { Link2, Upload, Wand2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import DataTable from "@/components/common/DataTable";
+import { ErrorNote, PageHeader, Panel, Stat } from "@/components/common/ui";
+import { errMsg, useApi, useFetch } from "@/lib/api";
+import { inr } from "@/lib/format";
+
+function LineActions({ line, done }) {
+  const { api } = useApi();
+  const [sugg, setSugg] = useState(null);
+  const run = async (fn, msg) => { try { await fn(); toast.success(msg); done(); } catch (e) { toast.error(errMsg(e)); } };
+  if (line.status !== "unmatched") return <span className="text-xs text-slate-500">{line.payment_number || line.match_type}</span>;
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {sugg === null ? (
+        <Button size="sm" variant="outline" data-testid={`find-match-${line.id}`} onClick={async () => setSugg((await api.get(`/bank/lines/${line.id}/suggestions`)).data)}><Link2 className="mr-1 h-3.5 w-3.5" />Find match</Button>
+      ) : sugg.length ? sugg.map((p) => (
+        <Button key={p.id} size="sm" className="bg-yellow-400 text-slate-900 hover:bg-yellow-300" data-testid={`match-${line.id}-${p.number}`}
+          onClick={() => run(() => api.post(`/bank/lines/${line.id}/match`, { payment_id: p.id }), `Matched to ${p.number}`)}>{p.number} · {p.party_name}</Button>
+      )) : <span className="text-xs text-slate-500" data-testid={`no-match-${line.id}`}>No payment with this amount ±5 days</span>}
+      <Button size="sm" variant="outline" data-testid={`book-${line.id}`}
+        onClick={() => run(() => api.post(`/bank/lines/${line.id}/book`, { kind: line.amount < 0 ? "bank_charges" : "interest" }), "Booked to ledger")}>
+        Book as {line.amount < 0 ? "bank charges" : "interest"}
+      </Button>
+    </div>
+  );
+}
+
+export default function BankRec() {
+  const { api } = useApi();
+  const [tab, setTab] = useState("unmatched");
+  const sum = useFetch("/bank/summary");
+  const lines = useFetch(`/v1/bank_lines?status=${tab}&limit=200&sort=-date`, [tab]);
+  const reload = () => { sum.reload(); lines.reload(); };
+  const onFile = async (file) => {
+    if (!file) return;
+    try { const r = await api.post("/bank/import", { csv: await file.text() }); toast.success(`${r.data.imported} lines imported, ${r.data.auto_matched} auto-matched, ${r.data.skipped} skipped`); reload(); }
+    catch (e) { toast.error(errMsg(e)); }
+  };
+  const s = sum.data;
+  return (
+    <>
+      <PageHeader eyebrow="Finance & GST" title="Bank reconciliation" subtitle="Import your bank statement (CSV with date, description, amount or debit/credit, reference). Exact amount matches within 5 days are matched automatically.">
+        <Button variant="outline" data-testid="auto-match-button" onClick={async () => { try { const r = await api.post("/bank/auto-match"); toast.success(`${r.data.auto_matched} matched`); reload(); } catch (e) { toast.error(errMsg(e)); } }}>
+          <Wand2 className="mr-1.5 h-4 w-4" />Auto-match
+        </Button>
+        <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-yellow-400 px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-yellow-300" data-testid="import-statement-button">
+          <Upload className="h-4 w-4" />Import statement<input type="file" accept=".csv,text/csv" className="hidden" data-testid="import-statement-input" onChange={(e) => onFile(e.target.files?.[0])} />
+        </label>
+      </PageHeader>
+      {sum.error && <ErrorNote text={sum.error} />}
+      {s && (
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <Stat label="Book balance (1010)" value={inr(s.book_balance)} testid="bank-book-balance" accent />
+          <Stat label="Unmatched lines" value={s.unmatched_lines} hint={inr(s.unmatched_amount)} testid="bank-unmatched" />
+          <Stat label="Matched lines" value={s.matched_lines} testid="bank-matched" />
+          <Stat label="Payments not on statement" value={s.unreconciled_payments} testid="bank-unreconciled-payments" />
+        </div>
+      )}
+      <div className="flex gap-1">
+        {["unmatched", "matched"].map((t) => (
+          <button key={t} onClick={() => setTab(t)} data-testid={`bank-tab-${t}`}
+            className={`rounded-full px-3.5 py-1.5 text-xs font-semibold ${tab === t ? "bg-slate-900 text-white" : "border border-slate-200 bg-white text-slate-600"}`}>{t === "unmatched" ? "To reconcile" : "Reconciled"}</button>
+        ))}
+      </div>
+      <Panel testid="bank-lines-panel">
+        <DataTable testid="bank-lines-table" rows={lines.data?.items || []} columns={[{ key: "date", type: "date" }, { key: "description" }, { key: "reference", mono: true },
+          { key: "amount", type: "inr" }, { key: "_act", label: "Reconcile", render: (r) => <LineActions line={r} done={reload} /> }]} />
+      </Panel>
+    </>
+  );
+}

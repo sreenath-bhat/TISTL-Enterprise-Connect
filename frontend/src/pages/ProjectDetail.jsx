@@ -10,6 +10,7 @@ import { RESOURCES } from "@/config/resources";
 import { errMsg, useApi, useFetch } from "@/lib/api";
 import { compactInr, fdate, label, num } from "@/lib/format";
 import { History } from "@/pages/RecordDetail";
+import { ProjectMoney } from "@/components/work/WorkPanels";
 
 const COLS = ["todo", "in_progress", "review", "done"];
 
@@ -56,6 +57,7 @@ export default function ProjectDetail({ rec, reload }) {
         <Stat label="Progress" value={`${allTasks.length ? Math.round((done * 100) / allTasks.length) : 0}%`} hint={`${done}/${allTasks.length} tasks done`} testid="project-progress" />
         <Stat label="Due" value={fdate(rec.end_date)} testid="project-due" />
       </div>
+      <ProjectMoney rec={rec} />
       <Panel title="Task board" testid="task-board" action={canTask && <Button size="sm" variant="outline" onClick={() => setOpen(true)} data-testid="add-task-button"><Plus className="mr-1 h-4 w-4" />Task</Button>}>
         <div className="grid gap-3 p-3 sm:grid-cols-2 lg:grid-cols-4">
           {COLS.map((c) => (

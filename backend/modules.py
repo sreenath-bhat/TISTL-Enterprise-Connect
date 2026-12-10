@@ -342,3 +342,82 @@ ACTIONS.update({
 @router.get("/expenses/policy")
 async def expense_policy(member: dict = Depends(current_member)):
     return {**EXPENSE_LIMITS, **((await get_org()).get("expense_limits") or {})}
+
+
+SCAN_PROMPT = ("You read expense receipts for an Indian company. Reply with ONLY a JSON object, no prose: "
+               '{"merchant": string, "date": "YYYY-MM-DD" or null, "amount": number (grand total in INR incl. taxes) or null, '
+               '"category": one of ["travel","lodging","food","local_conveyance","other"], "gstin": string or null, "summary": short string, '
+               '"confidence": number 0-1}. travel = flights/trains/buses/intercity cabs; lodging = hotels; food = meals/restaurants; '
+               "local_conveyance = local taxi/auto/metro/fuel/parking. If this is not a receipt, set amount null and confidence 0.")
+
+
+def _jpeg(raw: bytes) -> str:
+    import base64
+    import io
+    from PIL import Image, ImageOps
+    img = ImageOps.exif_transpose(Image.open(io.BytesIO(raw))).convert("RGB")
+    img.thumbnail((2048, 2048))
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=85)
+    if buf.tell() > 7_500_000:
+        fail(413, "Receipt photo is too large")
+    return base64.b64encode(buf.getvalue()).decode()
+
+
+async def read_receipt(raw: bytes) -> dict:
+    import json
+    import os
+    import re
+    from emergentintegrations.llm.chat import ImageContent, LlmChat, UserMessage
+    try:
+        b64 = _jpeg(raw)
+    except Exception:
+        fail(422, "Upload a photo of the receipt (JPG, PNG or WEBP)")
+    chat = LlmChat(api_key=os.environ["EMERGENT_LLM_KEY"], session_id=f"receipt-{now()}", system_message=SCAN_PROMPT).with_model("anthropic", "claude-sonnet-5-5")
+    try:
+        text = await chat.send_message(UserMessage(text="Extract the receipt fields.", file_contents=[ImageContent(image_base64=b64)]))
+    except Exception as exc:
+        msg = str(exc)
+        fail(402 if "budget" in msg.lower() else 502, "Receipt reading is unavailable right now (AI balance or service). Enter the claim manually.")
+    m = re.search(r"\{.*\}", str(text), re.S)
+    try:
+        data = json.loads(m.group(0)) if m else {}
+    except ValueError:
+        data = {}
+    return data
+
+
+@router.post("/expenses/scan", status_code=201)
+async def scan_receipt(body: dict, member: dict = Depends(current_member)):
+    import storage
+    from starlette.concurrency import run_in_threadpool
+    if member["read_only"]:
+        fail(403, "Your subscription has expired. The workspace is read-only until the plan is renewed.")
+    if "finance" not in member["plan_modules"]:
+        fail(403, "Travel & expenses is not part of your subscription plan")
+    f = await db.files.find_one({"id": body.get("file_id"), "tenant_id": tenant(), "uploaded_by": member["user_id"], "is_deleted": False}, {"_id": 0})
+    if not f or not str(f.get("content_type", "")).startswith("image/"):
+        fail(422, "Upload a photo of the receipt first")
+    raw, _ = await run_in_threadpool(storage.get_object, f["storage_path"])
+    data = await read_receipt(raw)
+    amount = data.get("amount")
+    try:
+        amount = r2(float(amount)) if amount is not None else 0
+    except (TypeError, ValueError):
+        amount = 0
+    if amount <= 0:
+        fail(422, "Could not read a total from this photo. Retake it in good light or enter the claim manually.")
+    try:
+        d = date.fromisoformat(str(data.get("date"))[:10]).isoformat()
+        if d > today():
+            d = today()
+    except ValueError:
+        d = today()
+    cat = data.get("category") if data.get("category") in EXPENSE_LIMITS else "other"
+    merchant = str(data.get("merchant") or "Receipt")[:80]
+    claim = await insert("expense_claims", {"kind": "claim", "category": cat, "amount": amount, "date": d, "file_id": f["id"], "filename": f["filename"],
+                                            "purpose": f"{merchant}: {str(data.get('summary') or '')[:120]}".strip(": "), "merchant": merchant,
+                                            "merchant_gstin": data.get("gstin") or "", "scanned": True,
+                                            "scan_confidence": float(data.get("confidence") or 0)}, member)
+    await audit(member, "receipt_scanned", "expense_claims", claim["id"], f"{merchant} ₹{amount}")
+    return claim

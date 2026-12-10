@@ -29,6 +29,9 @@ import hr  # noqa: E402
 import storage  # noqa: E402
 import workspace  # noqa: E402
 import modules  # noqa: E402
+import lifecycle  # noqa: E402
+import digest  # noqa: E402
+import sso_oidc  # noqa: E402
 from logic import (access, can_read, entity_or_404, ACTIONS, ENTITIES, FILTERS, PROTECTED, apply_decision, fail, get_doc, insert, move_stock, prepare,  # noqa: E402
                    record_payment, roles_for, save)
 import reports  # noqa: E402
@@ -418,6 +421,9 @@ from billing import router as billing_router  # noqa: E402
 app.include_router(billing_router)
 app.include_router(workspace.router)
 app.include_router(modules.router)
+app.include_router(lifecycle.router)
+app.include_router(digest.router)
+app.include_router(sso_oidc.router)
 app.include_router(api)
 app.include_router(clerk_router)
 app.add_middleware(CORSMiddleware, allow_credentials=False, allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),

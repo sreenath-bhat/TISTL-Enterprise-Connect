@@ -18,6 +18,7 @@ export function slaOf(t) {
 }
 
 export function Cell({ col, row }) {
+  if (col.render) return col.render(row);
   const v = row[col.key];
   switch (col.type) {
     case "inr": return <span className="font-num">{inr(v)}</span>;

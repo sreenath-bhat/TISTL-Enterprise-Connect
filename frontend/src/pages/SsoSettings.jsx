@@ -24,7 +24,7 @@ export default function SsoSettings() {
   const save = async (e) => {
     e.preventDefault();
     setBusy(true);
-    try { const r = await api.put("/sso", form); setForm({ ...r.data, domains: r.data.domains.join(", ") }); toast.success("Single sign-on saved"); }
+    try { const r = await api.put("/sso", form); setForm((s) => ({ ...r.data, redirect_uri: s.redirect_uri, client_secret: "", domains: r.data.domains.join(", ") })); toast.success("Single sign-on saved"); }
     catch (err) { toast.error(errMsg(err)); } finally { setBusy(false); }
   };
   const external = form.provider !== "google";
@@ -49,10 +49,16 @@ export default function SsoSettings() {
             </F>
             {external && (
               <div className="space-y-4 rounded-lg border border-yellow-200 bg-yellow-50 p-4" data-testid="sso-external-fields">
-                <p className="text-xs text-yellow-900">{PROVIDERS[form.provider]} needs a one-time connection set up for your company. Save these details; sign-in through {PROVIDERS[form.provider]} turns on once the connection is set up. Until then your people keep signing in with email and password.</p>
-                <F label="Issuer / tenant URL"><input className={inputCls} value={form.issuer_url || ""} onChange={set("issuer_url")} placeholder="https://login.microsoftonline.com/<tenant-id>/v2.0" data-testid="sso-issuer-input" /></F>
+                <ol className="list-decimal space-y-1 pl-4 text-xs text-yellow-900">
+                  <li>{form.provider === "microsoft" ? "In Microsoft Entra admin centre › App registrations › New registration (Web)." : "In Okta Admin › Applications › Create App Integration › OIDC › Web Application."}</li>
+                  <li>Set the redirect URI to: <code className="break-all rounded bg-white px-1 font-num" data-testid="sso-redirect-uri">{form.redirect_uri}</code></li>
+                  <li>Create a client secret and allow the openid, email and profile scopes, then paste the values below.</li>
+                </ol>
+                <F label={form.provider === "microsoft" ? "Issuer URL (https://login.microsoftonline.com/<tenant-id>/v2.0)" : "Issuer URL (https://<your-org>.okta.com)"}>
+                  <input className={inputCls} value={form.issuer_url || ""} onChange={set("issuer_url")} data-testid="sso-issuer-input" /></F>
                 <F label="Client ID"><input className={inputCls} value={form.client_id || ""} onChange={set("client_id")} data-testid="sso-client-id-input" /></F>
-                <F label="SAML metadata URL (if using SAML)"><input className={inputCls} value={form.metadata_url || ""} onChange={set("metadata_url")} data-testid="sso-metadata-input" /></F>
+                <F label={form.has_client_secret ? "Client secret (saved — leave blank to keep)" : "Client secret"}>
+                  <input type="password" autoComplete="new-password" className={inputCls} value={form.client_secret || ""} onChange={set("client_secret")} data-testid="sso-client-secret-input" /></F>
               </div>
             )}
           </div>

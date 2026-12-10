@@ -156,7 +156,7 @@ export const RESOURCES = {
   tickets: {
     title: "Tickets", module: "support", singular: "Ticket",
     columns: [{ key: "number", label: "ID", mono: true }, { key: "subject" }, { key: "account_name", label: "Account" }, { key: "priority", type: "status" },
-      { key: "sla", label: "SLA", type: "sla" }, { key: "status", type: "status" }],
+      { key: "sla", label: "SLA", type: "sla" }, { key: "sla_breach", label: "Escalated", type: "flag" }, { key: "status", type: "status" }],
     fields: [{ key: "subject", required: true }, ref("account_id", "accounts", "Account", { roles: ["admin", "support"] }),
       { key: "priority", type: "select", options: ["low", "medium", "high", "urgent"], required: true },
       { key: "category", type: "select", options: ["Hardware", "Software", "Billing", "Other"] }, { key: "channel", type: "select", options: ["email", "portal", "chat", "phone"] },
@@ -371,12 +371,39 @@ Object.assign(RESOURCES, {
   },
 });
 
+Object.assign(RESOURCES, {
+  credit_notes: {
+    title: "Credit Notes", module: "finance", singular: "Credit note",
+    columns: [{ key: "number", label: "CN", mono: true }, { key: "invoice_number", label: "Invoice", mono: true }, { key: "account_name", label: "Customer" },
+      { key: "taxable_amount", label: "Taxable", type: "inr" }, { key: "tax_amount", label: "GST", type: "inr" }, { key: "total", type: "inr" }, { key: "status", type: "status" }],
+    fields: [ref("invoice_id", "invoices", "Invoice", { required: true }), { key: "taxable_amount", type: "number", required: true, label: "Taxable amount to credit (₹, GST added at the invoice rate)" },
+      { key: "reason", type: "select", required: true, options: ["pricing_correction", "goods_returned", "service_shortfall", "discount", "other"] }, { key: "notes", type: "textarea" }],
+    statuses: ["draft", "pending_approval", "approved", "posted", "rejected"],
+    actions: [{ name: "submit", label: "Submit", primary: true, when: (r) => ["draft", "rejected"].includes(r.status) },
+      { name: "post", label: "Post to ledger", primary: true, when: (r) => r.status === "approved", confirm: "Reverses revenue and GST and reduces the invoice balance." }],
+  },
+  bank_lines: {
+    title: "Bank Statement Lines", module: "finance", singular: "Bank line", noCreate: true,
+    columns: [{ key: "date", type: "date" }, { key: "description" }, { key: "reference", mono: true }, { key: "amount", type: "inr" }, { key: "payment_number", label: "Matched to", mono: true },
+      { key: "match_type", label: "How", type: "label" }, { key: "status", type: "status" }],
+    statuses: ["unmatched", "matched"],
+  },
+  project_milestones: {
+    title: "Milestones", module: "projects", singular: "Milestone",
+    columns: [{ key: "project_name", label: "Project" }, { key: "name" }, { key: "amount", type: "inr" }, { key: "due_date", type: "date" }, { key: "invoice_number", label: "Invoice", mono: true }, { key: "status", type: "status" }],
+    fields: [ref("project_id", "projects", "Project", { required: true }), { key: "name", required: true }, { key: "amount", type: "number", required: true, label: "Billing amount (₹, before GST)" }, { key: "due_date", type: "date" }],
+    statuses: ["planned", "completed", "invoiced"],
+    actions: [{ name: "complete", label: "Mark complete", when: (r) => r.status === "planned" },
+      { name: "invoice", label: "Raise invoice", primary: true, when: (r) => r.status === "completed", confirm: "Creates a draft invoice for this milestone." }],
+  },
+});
+
 export const NAV = [
   { group: "Workspace", module: "work", items: ["inbox", "tasks", "library_documents", "expense_claims", "approval_delegations"] },
   { group: "CRM & Sales", module: "crm", items: ["leads", "deals", "accounts", "contacts", "quotes", "contracts", "activities"] },
-  { group: "Finance & GST", module: "finance", items: ["invoices", "bills", "payments", "journals", "ledger_accounts"] },
+  { group: "Finance & GST", module: "finance", items: ["invoices", "bills", "credit_notes", "payments", "bank_rec", "journals", "ledger_accounts"] },
   { group: "Inventory", module: "inventory", items: ["stock", "items", "warehouses", "purchase_orders", "sales_orders", "vendors", "stock_movements", "assets"] },
-  { group: "Projects", module: "projects", items: ["projects", "timesheets"] },
+  { group: "Projects", module: "projects", items: ["projects", "project_milestones", "timesheets"] },
   { group: "Service Desk", module: "support", items: ["tickets", "kb_articles"] },
   { group: "People & HR", module: "hr", items: ["my_hr", "employees", "departments", "job_requisitions", "candidates", "interviews", "leave_requests", "attendance", "appraisals", "employee_documents", "payroll_runs", "payslips", "form16", "hr_documents", "org_chart"] },
 ];

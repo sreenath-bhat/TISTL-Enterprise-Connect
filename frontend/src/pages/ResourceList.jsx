@@ -11,6 +11,7 @@ import { RESOURCES } from "@/config/resources";
 import { useApi, useFetch } from "@/lib/api";
 import { download, label, toCsv } from "@/lib/format";
 import { uploadFile } from "@/lib/files";
+import { ScanReceiptButton } from "@/components/work/WorkPanels";
 
 const PAGE = 25;
 
@@ -44,6 +45,7 @@ export default function ResourceList({ entityOverride }) {
     <>
       <PageHeader title={cfg.title} eyebrow={label(cfg.module === "crm" ? "CRM & Sales" : cfg.module)} subtitle={`${data?.total ?? "…"} records`}>
         {entity === "deals" && <Button variant="outline" asChild data-testid="deals-board-link"><Link to="/app/deals/board"><KanbanSquare className="mr-1.5 h-4 w-4" />Pipeline board</Link></Button>}
+        {entity === "expense_claims" && perm.create && <ScanReceiptButton />}
         <Button variant="outline" onClick={exportCsv} data-testid="export-csv-button"><Download className="mr-1.5 h-4 w-4" />CSV</Button>
         {perm.write && perm.create && !cfg.noCreate && (
           <Button onClick={create} className="bg-yellow-400 text-slate-900 hover:bg-yellow-300" data-testid={`create-${entity}-button`}><Plus className="mr-1.5 h-4 w-4" />New {cfg.singular.toLowerCase()}</Button>

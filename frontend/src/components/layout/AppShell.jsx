@@ -13,7 +13,7 @@ import { label } from "@/lib/format";
 import { ErrorNote, Loading } from "@/components/common/ui";
 
 const ICONS = { crm: Briefcase, finance: Landmark, inventory: Boxes, projects: FolderKanban, support: Headphones, hr: UserRound, work: LayoutGrid };
-const SPECIAL = { inbox: ["/app/inbox", "My inbox"], stock: ["/app/inventory/stock", "Stock summary"], my_hr: ["/app/hr/me", "My HR"], org_chart: ["/app/hr/org-chart", "Org chart"], form16: ["/app/hr/form16", "Form 16"] };
+const SPECIAL = { inbox: ["/app/inbox", "My inbox"], bank_rec: ["/app/finance/bank", "Bank reconciliation"], stock: ["/app/inventory/stock", "Stock summary"], my_hr: ["/app/hr/me", "My HR"], org_chart: ["/app/hr/org-chart", "Org chart"], form16: ["/app/hr/form16", "Form 16"] };
 export const pathFor = (entity, id) => (id ? `/app/${entity}/${id}` : `/app/${entity}`);
 
 function useNav() {
@@ -21,7 +21,7 @@ function useNav() {
   if (!me) return [];
   return NAV.map((g) => ({
     ...g,
-    items: g.items.filter((e) => (e === "inbox" ? true : e === "stock" ? me.permissions.items?.read && me.modules.includes("inventory")
+    items: g.items.filter((e) => (e === "inbox" ? true : e === "bank_rec" ? me.permissions.bank_lines?.read : e === "stock" ? me.permissions.items?.read && me.modules.includes("inventory")
       : e === "my_hr" ? me.employee && me.permissions.leave_requests?.read
       : e === "org_chart" ? me.permissions.departments?.read
       : e === "form16" ? me.permissions.payslips?.read && (me.employee || ["admin", "hr"].includes(me.user.role))
