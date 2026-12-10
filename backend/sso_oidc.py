@@ -36,7 +36,7 @@ async def _discovery(issuer: str) -> dict:
 
 async def _org_for(email: str):
     dom = email.split("@")[-1].lower()
-    return await db.organizations.find_one({"sso.enabled": True, "sso.provider": {"$in": ["microsoft", "okta"]}, "sso.domains": dom,
+    return await db.organizations.find_one({"sso.enabled": True, "sso.provider": {"$in": ["microsoft", "okta", "saml"]}, "sso.domains": dom,
                                             "status": {"$ne": "suspended"}}, {"_id": 0})
 
 
@@ -48,7 +48,7 @@ def oidc_ready(sso: dict) -> bool:
 async def oidc_start(request: Request, email: str):
     base = app_url(request)
     org = await _org_for(email.strip().lower())
-    if not org or not oidc_ready(org["sso"]):
+    if not org or org["sso"]["provider"] == "saml" or not oidc_ready(org["sso"]):
         return _fail(base, "not_configured")
     sso = org["sso"]
     try:
@@ -115,7 +115,11 @@ async def oidc_callback(request: Request, state: str = "", code: str = "", error
     email = (claims.get("email") or claims.get("preferred_username") or claims.get("upn") or "").strip().lower()
     if claims.get("email_verified") is False or "@" not in email or email.split("@")[1] not in sso.get("domains", []):
         return _fail(base, "domain_mismatch")
-    name = claims.get("name") or email.split("@")[0]
+    subject = f"{sso['provider']}:{claims.get('tid', '')}:{claims.get('oid') or claims['sub']}"
+    return await finish_login(base, org, sso, email, claims.get("name") or email.split("@")[0], subject)
+
+
+async def finish_login(base: str, org: dict, sso: dict, email: str, name: str, subject: str):
     try:
         found = await run_in_threadpool(_clerk, "GET", "/users", params={"email_address": email})
         cu = found[0] if found else await run_in_threadpool(_clerk, "POST", "/users", json={"email_address": [email], "skip_password_requirement": True,
@@ -129,7 +133,6 @@ async def oidc_callback(request: Request, state: str = "", code: str = "", error
         return _fail(base, "other_organisation")
     if existing and existing.get("status") == "revoked":
         return _fail(base, "revoked")
-    subject = f"{sso['provider']}:{claims.get('tid', '')}:{claims.get('oid') or claims['sub']}"
     if existing and existing.get("sso_subject") and existing["sso_subject"] != subject:
         return _fail(base, "verification_failed")
     await db.users.update_one({"user_id": uid, "sso_subject": {"$exists": False}}, {"$set": {"sso_subject": subject}})
@@ -143,7 +146,7 @@ async def oidc_callback(request: Request, state: str = "", code: str = "", error
                                                    {"$set": {"status": "accepted", "accepted_at": now(), "user_id": uid}})
         role = (inv or {}).get("role") or sso.get("default_role", "member")
         await db.users.update_one({"user_id": uid}, {"$set": {"tenant_id": org["tenant_id"], "role": role if role in ROLES else "member", "email": email, "name": name,
-                                                              "env": ENV, "is_super": False}, "$setOnInsert": {"status": "active", "created_at": now()}}, upsert=True)
+                                                              "env": ENV, "is_super": False, "sso_subject": subject}, "$setOnInsert": {"status": "active", "created_at": now()}}, upsert=True)
     try:
         ticket = (await run_in_threadpool(_clerk, "POST", "/sign_in_tokens", json={"user_id": uid, "expires_in_seconds": 120}))["token"]
     except Exception as exc:

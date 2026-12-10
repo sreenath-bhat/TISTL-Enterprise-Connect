@@ -17,7 +17,7 @@ ALL = set(ROLES)
 ADMIN_FIN = {"admin", "finance"}
 APPROVABLE = {"quotes", "purchase_orders", "expense_claims", "job_requisitions", "contracts", "credit_notes"}
 RECURRENCE = {"none": None, "daily": 1, "weekly": 7, "monthly": 30}
-SSO_PROVIDERS = {"google", "microsoft", "okta"}
+SSO_PROVIDERS = {"google", "microsoft", "okta", "saml"}
 PUBLIC_DOMAINS = {"gmail.com", "googlemail.com", "yahoo.com", "yahoo.co.in", "outlook.com", "hotmail.com", "live.com", "msn.com", "icloud.com", "me.com",
                   "aol.com", "proton.me", "protonmail.com", "rediffmail.com", "zoho.com", "zohomail.in", "gmx.com", "yandex.com", "mail.com"}
 
@@ -276,6 +276,8 @@ def _domains(raw) -> list:
 def _public_sso(sso: dict) -> dict:
     out = {k: v for k, v in sso.items() if k != "client_secret"}
     out["has_client_secret"] = bool(sso.get("client_secret"))
+    out["has_idp_cert"] = bool(sso.get("idp_cert"))
+    out.pop("idp_cert", None)
     return out
 
 
@@ -283,7 +285,8 @@ def _public_sso(sso: dict) -> dict:
 async def sso_get(request: Request, member: dict = Depends(require_role("admin"))):
     from billing import app_url
     sso = (await get_org()).get("sso") or {"enabled": False, "provider": "google", "domains": [], "auto_provision": True, "default_role": "member"}
-    return {**_public_sso(sso), "redirect_uri": f"{app_url(request)}/api/sso/oidc/callback"}
+    from sso_saml import sp_urls
+    return {**_public_sso(sso), "redirect_uri": f"{app_url(request)}/api/sso/oidc/callback", "saml_sp": sp_urls(app_url(request))}
 
 
 @router.put("/sso")
@@ -304,7 +307,19 @@ async def sso_put(body: dict = Body(...), member: dict = Depends(require_role("a
         fail(422, "Add at least one company email domain")
     prev = (await get_org()).get("sso") or {}
     secret = (body.get("client_secret") or "").strip() or (prev.get("client_secret") if prev.get("provider") == body["provider"] else "")
-    if body["provider"] != "google" and body.get("enabled"):
+    if body["provider"] not in {"microsoft", "okta"}:
+        secret = ""
+    cert = prev.get("idp_cert") if prev.get("provider") == "saml" else ""
+    if body["provider"] == "saml":
+        from sso_saml import normalize_cert
+        if (body.get("idp_cert") or "").strip():
+            try:
+                cert = normalize_cert(body["idp_cert"])
+            except ValueError:
+                fail(422, "Paste the IdP token-signing certificate (Base64 / PEM)")
+        if body.get("enabled") and (not str(body.get("idp_sso_url", "")).strip().startswith("https://") or not (body.get("idp_entity_id") or "").strip() or not cert):
+            fail(422, "Enter the IdP sign-on URL (https://…), IdP entity ID and token-signing certificate")
+    elif body["provider"] != "google" and body.get("enabled"):
         if not (body.get("issuer_url") or "").strip().startswith("https://") or not (body.get("client_id") or "").strip() or not secret:
             fail(422, "Enter the issuer URL (https://…), client ID and client secret from your identity provider")
     if body["provider"] == "microsoft" and (body.get("issuer_url") or "").strip() and not re.fullmatch(
@@ -315,8 +330,10 @@ async def sso_put(body: dict = Body(...), member: dict = Depends(require_role("a
         fail(409, "One of these domains is already claimed by another organisation")
     sso = {"enabled": bool(body.get("enabled")), "provider": body["provider"], "domains": domains, "auto_provision": bool(body.get("auto_provision", True)),
            "default_role": body.get("default_role", "member"), "issuer_url": (body.get("issuer_url") or "").strip(),
-           "client_id": (body.get("client_id") or "").strip(), "client_secret": secret,
-           "status": "live" if body["provider"] == "google" or secret else "setup_pending", "updated_at": now()}
+           "client_id": (body.get("client_id") or "").strip(), "client_secret": secret if body["provider"] in {"microsoft", "okta"} else "",
+           "idp_sso_url": (body.get("idp_sso_url") or "").strip(), "idp_entity_id": (body.get("idp_entity_id") or "").strip(), "idp_cert": cert,
+           "status": "live" if body["provider"] == "google" or (body["provider"] == "saml" and cert) or (body["provider"] != "saml" and secret) else "setup_pending",
+           "updated_at": now()}
     await db.organizations.update_one({"tenant_id": tenant()}, {"$set": {"sso": sso}})
     await audit(member, "configure_sso", "organizations", tenant(), f"{sso['provider']} · {', '.join(domains)} · {'on' if sso['enabled'] else 'off'}")
     return _public_sso(sso)
@@ -362,6 +379,11 @@ async def run_daily(run_id: str):
         await db.tasks.update_one({"id": t["id"]}, {"$set": {"escalated": True, "escalated_at": stamp}})
         await audit({"user_id": "system", "name": "System"}, "task_escalated", "tasks", t["id"], "overdue")
         n["tasks"] += 1
+    from compliance import compliance_daily
+    try:
+        n["compliance"] = await compliance_daily()
+    except Exception as exc:
+        log.exception("compliance failed: %s", exc)
     from modules import contract_reminders
     try:
         n["contracts"] = await contract_reminders()

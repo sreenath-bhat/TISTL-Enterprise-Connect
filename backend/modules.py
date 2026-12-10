@@ -76,6 +76,8 @@ async def prepare_modules(entity, doc, member, creating):
         doc["policy_breach"] = doc["kind"] == "claim" and cap > 0 and doc["amount"] > cap
         if doc["kind"] == "claim" and doc["amount"] > 500 and not doc.get("file_id"):
             fail(422, "Attach a receipt for claims above ₹500")
+        if doc["kind"] == "claim":
+            doc["fraud_flags"], doc["duplicate_of"] = await duplicate_check(doc)
     if entity == "assets":
         doc["purchase_cost"] = r2(doc["purchase_cost"])
         doc["useful_life_years"] = float(doc.get("useful_life_years") or 3)
@@ -185,8 +187,17 @@ async def interview_complete(d, b, m):
 
 
 async def exp_submit(d, b, m):
-    return await _submit("expense_claims", d, m, f"{d['kind'].title()} {d['number']} · {d['employee_name']} · {d['category']}", d["amount"],
-                         "finance")
+    flags = d.get("fraud_flags") or []
+    if flags and not (b.get("explanation") or "").strip():
+        fail(409, "This claim looks like an earlier one (" + "; ".join(flags) + "). Add an explanation to submit it anyway.")
+    if flags:
+        d = await save("expense_claims", d, m, "explain_duplicate", {"duplicate_explanation": b["explanation"].strip()})
+    d2 = await _submit("expense_claims", d, m, f"{d['kind'].title()} {d['number']} · {d['employee_name']} · {d['category']}"
+                       + (" · ⚠ possible duplicate" if flags else ""), d["amount"], "finance")
+    if flags:
+        await db.approvals.update_one({"record_id": d["id"], "status": "pending"}, {"$set": {"reason": "Possible duplicate: " + "; ".join(flags)
+                                                                                        + f" — employee says: {b['explanation'].strip()}"}})
+    return d2
 
 
 async def exp_settle(d, b, m):
@@ -331,7 +342,7 @@ ACTIONS.update({
     ("job_requisitions", "submit"): req_submit, ("job_requisitions", "close"): req_close,
     ("candidates", "advance"): cand_advance, ("candidates", "offer"): cand_offer, ("candidates", "reject"): cand_reject, ("candidates", "hire"): cand_hire,
     ("interviews", "complete"): interview_complete,
-    ("expense_claims", "submit"): exp_submit, ("expense_claims", "settle"): exp_settle,
+    ("expense_claims", "submit"): exp_submit, ("expense_claims", "submit_explained"): exp_submit, ("expense_claims", "settle"): exp_settle,
     ("assets", "allocate"): asset_allocate, ("assets", "return"): asset_return, ("assets", "maintenance"): asset_maintenance,
     ("assets", "repaired"): asset_repaired, ("assets", "dispose"): asset_dispose,
     ("contracts", "submit"): contract_submit, ("contracts", "activate"): contract_activate, ("contracts", "renew"): contract_renew,
@@ -342,6 +353,39 @@ ACTIONS.update({
 @router.get("/expenses/policy")
 async def expense_policy(member: dict = Depends(current_member)):
     return {**EXPENSE_LIMITS, **((await get_org()).get("expense_limits") or {})}
+
+
+def _norm(s: str) -> str:
+    import re
+    return " ".join(w for w in re.sub(r"[^a-z0-9 ]", " ", (s or "").lower()).split() if w not in {"pvt", "ltd", "private", "limited", "the", "and", "restaurant", "hotel"})
+
+
+async def duplicate_check(doc: dict):
+    from difflib import SequenceMatcher
+    flags, dups = [], []
+    try:
+        d0 = date.fromisoformat(doc["date"][:10])
+    except ValueError:
+        return flags, dups
+    lo, hi = doc["amount"] * 0.98, doc["amount"] * 1.02
+    q = {"tenant_id": tenant(), "kind": "claim", "id": {"$ne": doc.get("id")}, "status": {"$ne": "rejected"},
+         "$or": [{"amount": {"$gte": lo, "$lte": hi}, "date": {"$gte": (d0 - timedelta(days=3)).isoformat(), "$lte": (d0 + timedelta(days=3)).isoformat()}},
+                 *([{"receipt_hash": doc["receipt_hash"]}] if doc.get("receipt_hash") else []),
+                 *([{"merchant_gstin": doc["merchant_gstin"], "amount": {"$gte": lo, "$lte": hi}}] if doc.get("merchant_gstin") else [])]}
+    me = _norm(doc.get("merchant") or doc.get("purpose", "").split(":")[0])
+    for o in await db.expense_claims.find(q, {"_id": 0, "number": 1, "merchant": 1, "purpose": 1, "receipt_hash": 1, "employee_name": 1, "amount": 1,
+                                             "date": 1, "employee_user_id": 1, "merchant_gstin": 1}).to_list(50):
+        if doc.get("receipt_hash") and o.get("receipt_hash") == doc["receipt_hash"]:
+            dups.append(o["number"])
+            flags.append(f"Same receipt image as {o['number']} ({o.get('employee_name')})")
+            continue
+        other = _norm(o.get("merchant") or (o.get("purpose") or "").split(":")[0])
+        sim = SequenceMatcher(None, me, other).ratio() if me and other else 0
+        if sim >= 0.8 or (doc.get("merchant_gstin") and doc["merchant_gstin"] == o.get("merchant_gstin")):
+            dups.append(o["number"])
+            who = "you" if o.get("employee_user_id") == doc.get("employee_user_id") else o.get("employee_name")
+            flags.append(f"Looks like {o['number']} by {who}: {o.get('merchant') or o.get('purpose')} ₹{o['amount']} on {o['date']}")
+    return flags, dups
 
 
 SCAN_PROMPT = ("You read expense receipts for an Indian company. Reply with ONLY a JSON object, no prose: "
@@ -403,6 +447,8 @@ async def scan_receipt(body: dict, member: dict = Depends(current_member)):
     if await db.expense_claims.find_one({"tenant_id": tenant(), "file_id": f["id"]}):
         fail(409, "This receipt is already on a claim")
     raw, _ = await run_in_threadpool(storage.get_object, f["storage_path"])
+    import hashlib
+    rhash = hashlib.sha256(raw).hexdigest()
     data = await read_receipt(raw)
     amount = data.get("amount")
     try:
@@ -421,7 +467,7 @@ async def scan_receipt(body: dict, member: dict = Depends(current_member)):
     merchant = str(data.get("merchant") or "Receipt")[:80]
     claim = await insert("expense_claims", {"kind": "claim", "category": cat, "amount": amount, "date": d, "file_id": f["id"], "filename": f["filename"],
                                             "purpose": f"{merchant}: {str(data.get('summary') or '')[:120]}".strip(": "), "merchant": merchant,
-                                            "merchant_gstin": data.get("gstin") or "", "scanned": True,
+                                            "merchant_gstin": (data.get("gstin") or "").upper(), "scanned": True, "receipt_hash": rhash,
                                             "scan_confidence": float(data.get("confidence") or 0)}, member)
     await audit(member, "receipt_scanned", "expense_claims", claim["id"], f"{merchant} ₹{amount}")
     return claim

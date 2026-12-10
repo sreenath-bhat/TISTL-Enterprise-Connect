@@ -330,12 +330,15 @@ Object.assign(RESOURCES, {
   expense_claims: {
     title: "Travel & Expenses", module: "finance", singular: "Claim", upload: true, optionalFile: true,
     columns: [{ key: "number", label: "ID", mono: true }, { key: "employee_name", label: "Employee" }, { key: "kind", type: "label" }, { key: "category", type: "label" },
-      { key: "date", type: "date" }, { key: "amount", type: "inr" }, { key: "policy_breach", label: "Over policy", type: "flag" }, { key: "status", type: "status" }],
+      { key: "date", type: "date" }, { key: "amount", type: "inr" }, { key: "policy_breach", label: "Over policy", type: "flag" },
+      { key: "duplicate_of", label: "Possible duplicate", type: "list" }, { key: "status", type: "status" }],
     fields: [{ key: "kind", type: "select", required: true, options: ["claim", "advance"], default: "claim", label: "Type (claim = reimburse spend · advance = money before travel)" },
       { key: "category", type: "select", required: true, options: EXP_CATS }, { key: "amount", type: "number", required: true, label: "Amount (₹)" },
       { key: "date", type: "date", required: true, default: "today" }, { key: "purpose", required: true }, ref("project_id", "projects", "Project (optional)"), { key: "notes", type: "textarea" }],
     statuses: ["draft", "pending_approval", "approved", "disbursed", "reimbursed", "settled", "rejected"],
-    actions: [{ name: "submit", label: "Submit for approval", primary: true, self: true, when: (r) => ["draft", "rejected"].includes(r.status) },
+    actions: [{ name: "submit", label: "Submit for approval", primary: true, self: true, when: (r) => ["draft", "rejected"].includes(r.status) && !r.fraud_flags?.length },
+      { name: "submit_explained", label: "Submit with explanation", primary: true, self: true, when: (r) => ["draft", "rejected"].includes(r.status) && r.fraud_flags?.length > 0,
+        prompt: { key: "explanation", label: "This looks like an earlier claim. Explain why it is not a duplicate" } },
       { name: "settle", label: "Pay & post to ledger", primary: true, roles: ["admin", "finance"], when: (r) => r.status === "approved", confirm: "Posts the journal and pays the employee (net of any open advance)." }],
   },
   assets: {
@@ -399,10 +402,32 @@ Object.assign(RESOURCES, {
   },
 });
 
+Object.assign(RESOURCES, {
+  compliance_items: {
+    title: "Compliance Calendar", module: "work", singular: "Compliance item", noCreate: true,
+    columns: [{ key: "law", type: "label" }, { key: "title" }, { key: "due_date", label: "Due", type: "date" }, { key: "owner_role", label: "Owner", type: "label" },
+      { key: "estimated_amount", label: "Estimate", type: "inr" }, { key: "reference", label: "ARN / challan", mono: true }, { key: "status", type: "status" }],
+    statuses: ["pending", "overdue", "filed"],
+    actions: [{ name: "file", label: "Mark filed / paid", primary: true, when: (r) => r.status !== "filed",
+      fields: [{ key: "reference", required: true, label: "ARN / challan / acknowledgement no." }, { key: "filed_on", type: "date", default: "today" }, { key: "amount_paid", type: "number", label: "Amount paid (₹)" }] }],
+  },
+  bank_rules: {
+    title: "Statement Rules", module: "finance", singular: "Rule",
+    columns: [{ key: "name" }, { key: "contains", label: "Description contains", mono: true }, { key: "direction", type: "label" }, { key: "account_code", label: "Account", mono: true },
+      { key: "account_name", label: "Books to" }, { key: "priority", type: "num" }, { key: "hits", label: "Lines booked", type: "num" }, { key: "status", type: "status" }],
+    fields: [{ key: "name", required: true }, { key: "contains", required: true, label: "When the bank description or reference contains (not case-sensitive)" },
+      { key: "direction", type: "select", options: ["any", "out", "in"], default: "any", display: { any: "Money in or out", out: "Money out only", in: "Money in only" } },
+      { key: "account_code", type: "select", required: true, label: "Book to ledger account", options: ["5200", "5300", "5350", "5150", "5100", "2300", "2100", "4300", "1050", "2000", "1100"],
+        display: { 5200: "5200 · Salaries & Wages", 5300: "5300 · Rent & Utilities", 5350: "5350 · Bank Charges", 5150: "5150 · Travel & Business Expenses", 5100: "5100 · Purchases & Expenses",
+          2300: "2300 · Statutory Dues (PF/ESI/PT/TDS)", 2100: "2100 · GST Payable", 4300: "4300 · Interest Income", 1050: "1050 · Employee Advances", 2000: "2000 · Accounts Payable", 1100: "1100 · Accounts Receivable" } },
+      { key: "priority", type: "number", default: 100, label: "Priority (lower runs first)" }, { key: "status", type: "select", options: ["active", "inactive"], default: "active" }],
+  },
+});
+
 export const NAV = [
-  { group: "Workspace", module: "work", items: ["inbox", "tasks", "library_documents", "expense_claims", "approval_delegations"] },
+  { group: "Workspace", module: "work", items: ["inbox", "tasks", "compliance", "library_documents", "expense_claims", "approval_delegations"] },
   { group: "CRM & Sales", module: "crm", items: ["leads", "deals", "accounts", "contacts", "quotes", "contracts", "activities"] },
-  { group: "Finance & GST", module: "finance", items: ["invoices", "bills", "credit_notes", "payments", "bank_rec", "journals", "ledger_accounts"] },
+  { group: "Finance & GST", module: "finance", items: ["invoices", "bills", "credit_notes", "payments", "bank_rec", "bank_rules", "journals", "ledger_accounts"] },
   { group: "Inventory", module: "inventory", items: ["stock", "items", "warehouses", "purchase_orders", "sales_orders", "vendors", "stock_movements", "assets"] },
   { group: "Projects", module: "projects", items: ["projects", "project_milestones", "timesheets"] },
   { group: "Service Desk", module: "support", items: ["tickets", "kb_articles"] },

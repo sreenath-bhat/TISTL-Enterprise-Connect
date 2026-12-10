@@ -32,6 +32,8 @@ import modules  # noqa: E402
 import lifecycle  # noqa: E402
 import digest  # noqa: E402
 import sso_oidc  # noqa: E402
+import sso_saml  # noqa: E402
+import compliance  # noqa: E402
 from logic import (access, can_read, entity_or_404, ACTIONS, ENTITIES, FILTERS, PROTECTED, apply_decision, fail, get_doc, insert, move_stock, prepare,  # noqa: E402
                    record_payment, roles_for, save)
 import reports  # noqa: E402
@@ -424,6 +426,8 @@ app.include_router(modules.router)
 app.include_router(lifecycle.router)
 app.include_router(digest.router)
 app.include_router(sso_oidc.router)
+app.include_router(sso_saml.router)
+app.include_router(compliance.router)
 app.include_router(api)
 app.include_router(clerk_router)
 app.add_middleware(CORSMiddleware, allow_credentials=False, allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),

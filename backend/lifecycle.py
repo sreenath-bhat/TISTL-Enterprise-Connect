@@ -19,6 +19,8 @@ ENTITIES.update({
                          roles=(FIN | {"sales"}, FIN), status="draft", editable={"draft", "rejected"}),
     "bank_lines": dict(module="finance", required=["date", "amount", "description"], search=["description", "reference", "payment_number"],
                        roles=(FIN, FIN), status="unmatched"),
+    "bank_rules": dict(module="finance", required=["name", "contains", "account_code"], search=["name", "contains"], roles=(FIN, FIN), status="active",
+                       status_editable=True, unique=["name"]),
     "project_milestones": dict(module="projects", required=["project_id", "name", "amount"], search=["name", "project_name"],
                                roles=({"admin", "operations", "finance", "member"}, {"admin", "operations", "finance"}), status="planned"),
 })
@@ -42,6 +44,19 @@ async def prepare_lifecycle(entity, doc, member, creating):
         doc["amount"] = r2(doc["amount"])
         if not doc["amount"]:
             fail(422, "Amount cannot be zero")
+    if entity == "bank_rules":
+        doc["contains"] = doc["contains"].strip()
+        if len(doc["contains"]) < 3:
+            fail(422, "Match text must be at least 3 characters")
+        if doc["account_code"] not in ACCOUNT_NAMES or doc["account_code"] == "1010":
+            fail(422, "Pick a ledger account other than the bank account")
+        if doc.get("direction", "any") not in {"in", "out", "any"}:
+            fail(422, "Direction must be in, out or any")
+        doc["account_name"] = ACCOUNT_NAMES[doc["account_code"]]
+        doc["priority"] = int(doc.get("priority") or 100)
+        doc.setdefault("hits", 0)
+        if doc.get("status") not in {"active", "inactive"}:
+            fail(422, "Status must be active or inactive")
     if entity == "project_milestones":
         p = await get_doc("projects", doc["project_id"])
         doc.update(project_name=p["name"], account_id=p.get("account_id"))
@@ -196,12 +211,38 @@ async def auto_match_route(member: dict = Depends(require_role("admin", "finance
 
 
 async def auto_match(member):
-    n = 0
+    n, ruled = 0, 0
+    rules = await db.bank_rules.find({"tenant_id": tenant(), "status": "active"}, {"_id": 0}).sort([("priority", 1), ("created_at", 1)]).to_list(200)
     for line in await db.bank_lines.find({"tenant_id": tenant(), "status": "unmatched"}, {"_id": 0}).to_list(5000):
         c = await _candidates(line)
         if len(c) == 1 and await _match(line, c[0], member, "auto"):
             n += 1
-    return {"auto_matched": n}
+            continue
+        if c:
+            continue
+        text = f"{line.get('description', '')} {line.get('reference', '')}".lower()
+        rule = next((r for r in rules if r["contains"].lower() in text and (r.get("direction", "any") == "any" or (r["direction"] == "in") == (line["amount"] > 0))), None)
+        if rule and await _book(line, rule["account_code"], f"rule: {rule['name']}", member, rule_id=rule["id"]):
+            await db.bank_rules.update_one({"id": rule["id"]}, {"$inc": {"hits": 1}, "$set": {"last_hit": now()}})
+            ruled += 1
+    return {"auto_matched": n, "rule_booked": ruled}
+
+
+async def _book(line, acct, how, member, rule_id=None) -> bool:
+    claimed = await db.bank_lines.find_one_and_update({"id": line["id"], "status": "unmatched"}, {"$set": {"status": "booking"}})
+    if not claimed:
+        return False
+    a = abs(line["amount"])
+    lines = [(acct, a, 0), ("1010", 0, a)] if line["amount"] < 0 else [("1010", a, 0), (acct, 0, a)]
+    try:
+        j = await post_journal(line["date"], f"Bank {how}: {line['description']}"[:200], lines, line.get("reference", ""), "bank", member)
+    except Exception:
+        await db.bank_lines.update_one({"id": line["id"]}, {"$set": {"status": "unmatched"}})
+        raise
+    await db.bank_lines.update_one({"id": line["id"]}, {"$set": {"status": "matched", "match_type": how, "journal_id": j["id"], "rule_id": rule_id,
+                                                                 "account_code": acct, "matched_at": now()}})
+    await audit(member, "bank_book", "bank_lines", line["id"], f"{how} → {acct}")
+    return True
 
 
 @router.get("/bank/lines/{lid}/suggestions")
@@ -227,22 +268,19 @@ async def book_line(lid: str, body: dict = Body(...), member: dict = Depends(req
     if member["read_only"]:
         raise HTTPException(403, "Your subscription has expired. The workspace is read-only until the plan is renewed.")
     line = await get_doc("bank_lines", lid, {"status": "unmatched"})
-    kind = body.get("kind")
-    acct = {"bank_charges": "5350", "interest": "4300"}.get(kind)
-    if not acct or (kind == "bank_charges") != (line["amount"] < 0):
+    acct = body.get("account_code") or {"bank_charges": "5350", "interest": "4300"}.get(body.get("kind"))
+    if acct not in ACCOUNT_NAMES or acct == "1010":
+        fail(422, "Pick a ledger account other than the bank account")
+    if body.get("kind") and (body["kind"] == "bank_charges") != (line["amount"] < 0):
         fail(422, "Book outflows as bank charges and inflows as interest")
-    claimed = await db.bank_lines.find_one_and_update({"id": lid, "status": "unmatched"}, {"$set": {"status": "booking"}})
-    if not claimed:
+    if not await _book(line, acct, body.get("kind", "manual").replace("_", " "), member):
         fail(409, "Line already handled")
-    a = abs(line["amount"])
-    try:
-        j = await post_journal(line["date"], f"Bank {kind.replace('_', ' ')}: {line['description']}", [(acct, a, 0), ("1010", 0, a)] if kind == "bank_charges"
-                               else [("1010", a, 0), (acct, 0, a)], line.get("reference", ""), "bank", member)
-    except Exception:
-        await db.bank_lines.update_one({"id": lid}, {"$set": {"status": "unmatched"}})
-        raise
-    await db.bank_lines.update_one({"id": lid}, {"$set": {"status": "matched", "match_type": kind, "journal_id": j["id"], "matched_at": now()}})
     return await get_doc("bank_lines", lid)
+
+
+@router.get("/bank/accounts")
+async def bank_accounts(member: dict = Depends(require_role("admin", "finance"))):
+    return [{"code": k, "name": v} for k, v in sorted(ACCOUNT_NAMES.items()) if k != "1010"]
 
 
 @router.get("/bank/summary")

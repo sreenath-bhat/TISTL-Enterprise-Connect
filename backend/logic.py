@@ -49,7 +49,7 @@ PROTECTED = {"id", "_id", "tenant_id", "number", "status", "version", "created_a
              "book_value", "movements", "custodian_id", "custodian_name", "custodian_email", "doc_version", "versions", "ack_count", "approved_by",
              "approved_at", "renewals", "comments", "escalated", "next_task_id", "delegator_id", "delegator_name", "delegator_role", "filled",
              "renewal_task_id", "settled_at", "match", "credited", "refund_due", "applied_to_invoice", "sla_level", "sla_breach", "match_type",
-             "reconciled", "digest_sent", "sale_value", "gain_loss", "employee_number", "offer_ctc", "joining_date", "rating", "feedback"}
+             "reconciled", "digest_sent", "fraud_flags", "duplicate_of", "receipt_hash", "duplicate_explanation", "hits", "scan_confidence", "sale_value", "gain_loss", "employee_number", "offer_ctc", "joining_date", "rating", "feedback"}
 STAGES = {"qualification": 20, "needs_analysis": 40, "proposal": 60, "negotiation": 80}
 SLA_HOURS = {"urgent": (1, 4), "high": (2, 8), "medium": (4, 24), "low": (8, 48)}
 ACCOUNT_NAMES = {"1000": "Cash in Hand", "3000": "Owner's Capital", "5000": "Cost of Goods Sold", "5200": "Salaries & Wages",

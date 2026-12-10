@@ -26,6 +26,7 @@ import Branding from "@/pages/Branding";
 import SsoSettings from "@/pages/SsoSettings";
 import MasterData from "@/pages/MasterData";
 import BankRec from "@/pages/BankRec";
+import Compliance from "@/pages/Compliance";
 import SsoTicket from "@/components/auth/SsoTicket";
 import SsoSignIn from "@/components/auth/SsoSignIn";
 
@@ -80,6 +81,7 @@ function App() {
               <Route path="admin/sso" element={<SsoSettings />} />
               <Route path="admin/master-data" element={<MasterData />} />
               <Route path="finance/bank" element={<BankRec />} />
+              <Route path="compliance" element={<Compliance />} />
               <Route path="reports" element={<ReportCatalog />} />
               <Route path="reports/:rid" element={<ReportView />} />
               <Route path="admin/users" element={<Users />} />

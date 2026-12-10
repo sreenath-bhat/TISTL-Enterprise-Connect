@@ -10,7 +10,7 @@ const ERRORS = { not_configured: "Single sign-on is not set up for this company 
   domain_mismatch: "That account's email is not on your company's SSO domains.", account_error: "We could not open your account. Try again.",
   other_organisation: "This email already belongs to another organisation.", revoked: "Your access has been revoked.", not_invited: "Ask your administrator to invite you first.",
   seat_limit: "Your organisation has reached its user limit." };
-const NAMES = { google: "Google Workspace", microsoft: "Microsoft Entra ID", okta: "Okta" };
+const NAMES = { saml: "SAML (ADFS)", google: "Google Workspace", microsoft: "Microsoft Entra ID", okta: "Okta" };
 
 export default function SsoSignIn() {
   const { signIn } = useSignIn();
@@ -29,7 +29,7 @@ export default function SsoSignIn() {
       if (!data.found) return setNote({ tone: "warn", text: "Your company has not enabled single sign-on. Sign in with your email and password below." });
       if (data.provider !== "google" && data.status === "live") {
         setNote({ tone: "ok", org: data, text: `Redirecting to ${NAMES[data.provider]} for ${data.organization}…` });
-        window.location.assign(`${API}/sso/oidc/start?email=${encodeURIComponent(email)}`);
+        window.location.assign(`${API}/sso/${data.provider === "saml" ? "saml" : "oidc"}/start?email=${encodeURIComponent(email)}`);
         return;
       }
       if (data.provider !== "google" || data.status !== "live")

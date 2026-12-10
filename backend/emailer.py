@@ -108,8 +108,8 @@ def _wrap(title: str, body_html: str, cta_url: str, cta: str) -> str:
             f'<table role="presentation" width="560" style="background:#ffffff;border-radius:10px;font-family:Arial,sans-serif;color:#0F172A">'
             f'<tr><td style="background:#FACC15;padding:16px 24px;border-radius:10px 10px 0 0;font-weight:bold;font-size:18px">{brand}</td></tr>'
             f'<tr><td style="padding:24px"><h2 style="margin:0 0 12px;font-size:20px">{escape(title)}</h2>{body_html}'
-            f'<p style="margin:24px 0"><a href="{escape(cta_url)}" style="background:#FACC15;color:#0F172A;padding:12px 20px;border-radius:6px;'
-            f'text-decoration:none;font-weight:bold">{escape(cta)}</a></p>'
+            + (f'<p style="margin:24px 0"><a href="{escape(cta_url)}" style="background:#FACC15;color:#0F172A;padding:12px 20px;border-radius:6px;'
+               f'text-decoration:none;font-weight:bold">{escape(cta)}</a></p>' if cta_url else "") +
             f'<p style="font-size:12px;color:#64748B">Sent by {brand}. We never ask for your password or card details by email.</p></td></tr></table>'
             f'</td></tr></table>')
 

@@ -89,6 +89,13 @@ function GenericDetail({ entity, rec, reload }) {
           <Button variant="outline" size="sm" onClick={() => setEdit(true)} data-testid="edit-record-button"><Pencil className="mr-1.5 h-4 w-4" />Edit</Button>
         )}
       </PageHeader>
+      {entity === "expense_claims" && rec.fraud_flags?.length > 0 && (
+        <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-900" data-testid="duplicate-claim-warning">
+          <p className="font-semibold">Possible duplicate claim</p>
+          {rec.fraud_flags.map((f) => <p key={f}>• {f}</p>)}
+          {rec.duplicate_explanation && <p className="mt-1 italic">Employee's explanation: “{rec.duplicate_explanation}”</p>}
+        </div>
+      )}
       {entity === "expense_claims" && rec.scanned && rec.status === "draft" && (
         <div className="rounded-lg border border-yellow-300 bg-yellow-50 p-4 text-sm text-yellow-900" data-testid="scanned-claim-hint">
           These details were read from your receipt photo{rec.scan_confidence ? ` (${Math.round(rec.scan_confidence * 100)}% confident)` : ""}. Check the amount, date and category — use Edit to correct anything — then submit for approval.
