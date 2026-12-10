@@ -1,6 +1,6 @@
 import "@/App.css";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
-import { Show, SignIn, SignUp } from "@clerk/react";
+import { AuthenticateWithRedirectCallback, Show, SignIn, SignUp } from "@clerk/react";
 import { Toaster } from "@/components/ui/sonner";
 import ClerkAuthProvider from "@/components/auth/ClerkAuthProvider";
 import AppShell from "@/components/layout/AppShell";
@@ -21,6 +21,11 @@ import OrgChart from "@/pages/OrgChart";
 import Platform from "@/pages/Platform";
 import Billing from "@/pages/Billing";
 import Form16 from "@/pages/Form16";
+import Inbox from "@/pages/Inbox";
+import Branding from "@/pages/Branding";
+import SsoSettings from "@/pages/SsoSettings";
+import MasterData from "@/pages/MasterData";
+import SsoSignIn from "@/components/auth/SsoSignIn";
 
 function Protected({ children }) {
   return (
@@ -61,11 +66,16 @@ function App() {
         <ClerkAuthProvider>
           <Routes>
             <Route path="/" element={<Home />} />
-            <Route path="/sign-in/*" element={<AuthPage><SignIn routing="path" path="/sign-in" signUpUrl="/sign-up" withSignUp /></AuthPage>} />
+            <Route path="/sign-in/*" element={<AuthPage><SsoSignIn /><SignIn routing="path" path="/sign-in" signUpUrl="/sign-up" withSignUp /></AuthPage>} />
+            <Route path="/sso-callback" element={<AuthPage><AuthenticateWithRedirectCallback signInFallbackRedirectUrl="/app" signUpFallbackRedirectUrl="/app" /><p className="text-sm text-slate-500" data-testid="sso-callback-text">Completing sign-in…</p></AuthPage>} />
             <Route path="/sign-up/*" element={<AuthPage><SignUp routing="path" path="/sign-up" signInUrl="/sign-in" /></AuthPage>} />
             <Route path="/app" element={<Protected><AppShell /></Protected>}>
               <Route index element={<Dashboard />} />
               <Route path="approvals" element={<Approvals />} />
+              <Route path="inbox" element={<Inbox />} />
+              <Route path="admin/branding" element={<Branding />} />
+              <Route path="admin/sso" element={<SsoSettings />} />
+              <Route path="admin/master-data" element={<MasterData />} />
               <Route path="reports" element={<ReportCatalog />} />
               <Route path="reports/:rid" element={<ReportView />} />
               <Route path="admin/users" element={<Users />} />

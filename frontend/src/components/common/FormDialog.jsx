@@ -11,12 +11,24 @@ export function RefSelect({ entity, value, onChange, testid, required, display =
   const { api } = useApi();
   const [opts, setOpts] = useState([]);
   useEffect(() => {
-    api.get(`/v1/${entity}?limit=500&sort=name`).then((r) => setOpts(r.data.items)).catch(() => setOpts([]));
+    api.get(entity === "users" ? "/directory" : `/v1/${entity}?limit=500&sort=name`).then((r) => setOpts(r.data.items)).catch(() => setOpts([]));
   }, [api, entity]);
   return (
     <select data-testid={testid} className={inputCls} value={value || ""} required={required} onChange={(e) => onChange(e.target.value || null)}>
       <option value="">Select…</option>
       {opts.map((o) => <option key={o.id} value={o.id}>{display(o)}</option>)}
+    </select>
+  );
+}
+
+export function MultiRef({ entity, value, onChange, testid }) {
+  const { api } = useApi();
+  const [opts, setOpts] = useState([]);
+  useEffect(() => { api.get(`/v1/${entity}?limit=500`).then((r) => setOpts(r.data.items)).catch(() => setOpts([])); }, [api, entity]);
+  return (
+    <select multiple data-testid={testid} className={`${inputCls} h-28`} value={value || []}
+      onChange={(e) => onChange([...e.target.selectedOptions].map((o) => o.value))}>
+      {opts.map((o) => <option key={o.id} value={o.id}>{o.number ? `${o.number} · ` : ""}{o.title || o.name}</option>)}
     </select>
   );
 }
@@ -43,6 +55,7 @@ export function Field({ f, value, onChange, prefix }) {
         {f.options.map((o) => <option key={o} value={o}>{f.display?.[o] || (typeof o === "number" ? `${o}` : label(o))}</option>)}
       </select>
     );
+  else if (f.type === "refs") input = <MultiRef testid={id} entity={f.entity} value={value} onChange={onChange} />;
   else if (f.type === "ref") input = <RefSelect testid={id} entity={f.entity} value={value} onChange={onChange} required={f.required} />;
   else if (f.type === "textarea")
     input = <textarea data-testid={id} rows={4} className={inputCls} value={value ?? ""} required={f.required} onChange={(e) => onChange(e.target.value)} />;

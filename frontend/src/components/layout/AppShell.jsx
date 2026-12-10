@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { UserButton } from "@clerk/react";
-import { BarChart3, Boxes, Briefcase, Building2, CheckSquare, FolderKanban, Headphones, Home, Landmark, Menu, Search, Settings, UserRound, Users, X } from "lucide-react";
+import { BarChart3, Boxes, Briefcase, Building2, CheckSquare, Database, FolderKanban, GitBranch, Headphones, Home, Inbox as InboxIcon, KeyRound, Landmark, LayoutGrid, Menu, Palette, Search, Settings, UserRound, Users, X } from "lucide-react";
+import { applyTheme, logoUrl } from "@/lib/theme";
 import { SignOutButton } from "@clerk/react";
 import { CreditCard } from "lucide-react";
 import { daysLeft } from "@/pages/Billing";
@@ -11,8 +12,8 @@ import { useApi } from "@/lib/api";
 import { label } from "@/lib/format";
 import { ErrorNote, Loading } from "@/components/common/ui";
 
-const ICONS = { crm: Briefcase, finance: Landmark, inventory: Boxes, projects: FolderKanban, support: Headphones, hr: UserRound };
-const SPECIAL = { stock: ["/app/inventory/stock", "Stock summary"], my_hr: ["/app/hr/me", "My HR"], org_chart: ["/app/hr/org-chart", "Org chart"], form16: ["/app/hr/form16", "Form 16"] };
+const ICONS = { crm: Briefcase, finance: Landmark, inventory: Boxes, projects: FolderKanban, support: Headphones, hr: UserRound, work: LayoutGrid };
+const SPECIAL = { inbox: ["/app/inbox", "My inbox"], stock: ["/app/inventory/stock", "Stock summary"], my_hr: ["/app/hr/me", "My HR"], org_chart: ["/app/hr/org-chart", "Org chart"], form16: ["/app/hr/form16", "Form 16"] };
 export const pathFor = (entity, id) => (id ? `/app/${entity}/${id}` : `/app/${entity}`);
 
 function useNav() {
@@ -20,7 +21,7 @@ function useNav() {
   if (!me) return [];
   return NAV.map((g) => ({
     ...g,
-    items: g.items.filter((e) => (e === "stock" ? me.permissions.items?.read && me.modules.includes("inventory")
+    items: g.items.filter((e) => (e === "inbox" ? true : e === "stock" ? me.permissions.items?.read && me.modules.includes("inventory")
       : e === "my_hr" ? me.employee && me.permissions.leave_requests?.read
       : e === "org_chart" ? me.permissions.departments?.read
       : e === "form16" ? me.permissions.payslips?.read && (me.employee || ["admin", "hr"].includes(me.user.role))
@@ -44,13 +45,17 @@ function Sidebar({ onNavigate }) {
   const { me, approvals } = useApi();
   const groups = useNav();
   return (
-    <div className="flex h-full flex-col bg-[#0B1220] text-slate-200">
+    <div className="flex h-full flex-col bg-sidebar text-slate-200">
       <Link to="/app" onClick={onNavigate} className="flex items-center gap-2.5 px-4 py-4" data-testid="brand-link">
-        <div className="grid h-8 w-8 place-items-center rounded-md bg-yellow-500 font-black text-slate-900">EC</div>
-        <div className="leading-tight">
+        <div className="grid h-8 w-8 shrink-0 place-items-center rounded-md bg-yellow-500 font-black text-slate-900">EC</div>
+        <div className="min-w-0 leading-tight">
           <p className="text-sm font-bold text-white">Enterprise Connect</p>
-          <p className="text-[11px] text-slate-400">{me?.organization?.name?.split(" ").slice(0, 2).join(" ")}</p>
+          <p className="truncate text-[11px] text-slate-400">{me?.organization?.name?.split(" ").slice(0, 2).join(" ")}</p>
         </div>
+        {me?.organization?.logo_file_id && (
+          <img src={logoUrl(me.organization.logo_file_id)} alt={`${me.organization.name} logo`} data-testid="company-logo"
+            className="h-8 w-8 shrink-0 rounded-md bg-white object-contain p-0.5" />
+        )}
       </Link>
       <nav className="flex-1 space-y-5 overflow-y-auto px-3 pb-6 scroll-thin">
         <div className="space-y-0.5">
@@ -84,6 +89,10 @@ function Sidebar({ onNavigate }) {
             <p className="mb-1 px-2.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">Administration</p>
             <NavItem to="/app/admin/users" icon={Users} testid="nav-users" onClick={onNavigate}>Users & roles</NavItem>
             <NavItem to="/app/admin/settings" icon={Settings} testid="nav-settings" onClick={onNavigate}>Organization</NavItem>
+            <NavItem to="/app/admin/branding" icon={Palette} testid="nav-branding" onClick={onNavigate}>Branding</NavItem>
+            <NavItem to="/app/admin/sso" icon={KeyRound} testid="nav-sso" onClick={onNavigate}>Single sign-on</NavItem>
+            <NavItem to="/app/approval_rules" icon={GitBranch} testid="nav-approval-rules" onClick={onNavigate}>Approval rules</NavItem>
+            <NavItem to="/app/admin/master-data" icon={Database} testid="nav-master-data" onClick={onNavigate}>Master data</NavItem>
             <NavItem to="/app/billing" icon={CreditCard} testid="nav-billing" onClick={onNavigate}>Billing & plan</NavItem>
           </div>
         )}
@@ -127,7 +136,7 @@ function GlobalSearch({ open, setOpen }) {
 
 const BOTTOM = [
   { to: "/app", icon: Home, label: "Home", testid: "bottom-nav-dashboard" },
-  { to: "/app/approvals", icon: CheckSquare, label: "Approvals", testid: "bottom-nav-approvals" },
+  { to: "/app/inbox", icon: InboxIcon, label: "Inbox", testid: "bottom-nav-inbox" },
   { to: "/app/reports", icon: BarChart3, label: "Reports", testid: "bottom-nav-reports" },
 ];
 
@@ -136,6 +145,7 @@ export default function AppShell() {
   const [drawer, setDrawer] = useState(false);
   const [search, setSearch] = useState(false);
   const loc = useLocation();
+  useEffect(() => { applyTheme({ primary: me?.organization?.theme_primary, sidebar: me?.organization?.theme_sidebar }); }, [me?.organization?.theme_primary, me?.organization?.theme_sidebar]);
   useEffect(() => {
     const h = (e) => { if ((e.metaKey || e.ctrlKey) && e.key === "k") { e.preventDefault(); setSearch((s) => !s); } };
     window.addEventListener("keydown", h);

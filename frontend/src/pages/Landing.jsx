@@ -13,7 +13,7 @@ const IMG = "https://images.unsplash.com/photo-1621831337128-35676ca30868?crop=e
 
 export default function Landing() {
   return (
-    <div className="min-h-screen bg-[#0B1220] text-white">
+    <div className="min-h-screen bg-sidebar text-white">
       <div className="mx-auto grid min-h-screen max-w-7xl gap-10 px-5 py-8 sm:px-8 lg:grid-cols-[1.1fr_0.9fr] lg:items-center lg:py-0">
         <div className="space-y-10 fade-up">
           <div className="flex items-center gap-2.5">
@@ -33,7 +33,7 @@ export default function Landing() {
           </div>
           <div className="grid gap-px overflow-hidden rounded-xl border border-slate-800 bg-slate-800 sm:grid-cols-2 lg:grid-cols-3">
             {MODULES.map((m) => (
-              <div key={m.t} className="bg-[#0B1220] p-4">
+              <div key={m.t} className="bg-sidebar p-4">
                 <m.icon className="h-5 w-5 text-yellow-400" />
                 <p className="mt-3 text-sm font-semibold">{m.t}</p>
                 <p className="mt-1 text-xs text-slate-500">{m.d}</p>

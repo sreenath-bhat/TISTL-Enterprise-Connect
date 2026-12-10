@@ -91,7 +91,7 @@ class TestTenancy:
     def test_me_in_new_tenant_modules(self, c, test_tenant):
         me = c["operations"].get("/me").json()
         assert me["user"]["tenant_id"] == test_tenant["tenant_id"]
-        assert set(me["user"]["plan_modules"]) == {"crm", "finance"}
+        assert set(me["user"]["plan_modules"]) == {"crm", "finance", "work"}  # workspace is always on
         assert "inventory" not in me["modules"] and "hr" not in me["modules"]
 
     @pytest.mark.parametrize("ent", ["items", "projects", "tickets", "employees", "payroll_runs"])

@@ -27,6 +27,8 @@ from core import (ALL_MODULES, DEMO_TENANT, IN_ENV, MODULE_ACCESS, RANK, RETIRED
                   effective_role, get_org, has_module, new_id, now, require_role, require_super, seats_used, set_tenant)
 import hr  # noqa: E402
 import storage  # noqa: E402
+import workspace  # noqa: E402
+import modules  # noqa: E402
 from logic import (access, can_read, entity_or_404, ACTIONS, ENTITIES, FILTERS, PROTECTED, apply_decision, fail, get_doc, insert, move_stock, prepare,  # noqa: E402
                    record_payment, roles_for, save)
 import reports  # noqa: E402
@@ -157,7 +159,11 @@ async def update_record(entity: str, rid: str, body: dict = Body(...), member: d
     merged.pop("_history", None)
     await prepare(entity, merged, member, False)
     fields = {k: v for k, v in merged.items() if k not in {"id", "version", "_id"}}
-    return redact(entity, await save(entity, doc, member, "update", fields), member)
+    was = doc["status"]
+    out = await save(entity, doc, member, "update", fields)
+    if entity == "tasks" and was != "done" and out["status"] == "done":
+        await workspace.after_task_done(out, member)
+    return redact(entity, out, member)
 
 
 @api.post("/v1/{entity}/{rid}/actions/{action}")
@@ -170,12 +176,22 @@ async def run_action(entity: str, rid: str, action: str, body: dict = Body(defau
 
 
 # ---------- Approvals ----------
+@api.get("/directory")
+async def people_directory(member: dict = Depends(current_member)):
+    rows = await db.users.find({**IN_ENV, "tenant_id": tenant(), "status": {"$ne": "revoked"}}, {"_id": 0, "user_id": 1, "name": 1, "role": 1}).sort("name", 1).to_list(1000)
+    return {"items": [{"id": u["user_id"], "name": f"{u.get('name') or 'User'} · {u['role']}"} for u in rows]}
+
+
 @api.get("/approvals")
 async def list_approvals(status: str = "pending", member: dict = Depends(current_member)):
     flt = {"tenant_id": tenant(), "status": status}
+    roles = await workspace.acting_roles(member)
     if member["role"] != "admin":
-        flt["$or"] = [{"approver_role": member["role"]}, {"requested_by": member["user_id"]}]
-    return await db.approvals.find(flt, {"_id": 0}).sort("created_at", -1).to_list(200)
+        flt["$or"] = [{"approver_role": {"$in": list(roles)}}, {"requested_by": member["user_id"]}]
+    items = await db.approvals.find(flt, {"_id": 0}).sort("created_at", -1).to_list(200)
+    for a in items:
+        a["can_decide"] = a["status"] == "pending" and (member["role"] == "admin" or (a["approver_role"] in roles and a["requested_by"] != member["user_id"]))
+    return items
 
 
 class Decision(BaseModel):
@@ -190,7 +206,8 @@ async def decide(aid: str, decision: str, body: Decision, member: dict = Depends
     ap = await db.approvals.find_one({"id": aid, "tenant_id": tenant()}, {"_id": 0})
     if not ap:
         raise HTTPException(404, "Not found")
-    if member["role"] not in {"admin", ap["approver_role"]}:
+    roles = await workspace.acting_roles(member)
+    if member["role"] != "admin" and ap["approver_role"] not in roles:
         await audit(member, f"approval_{decision}", ap["entity"], ap["record_id"], "denied", "denied")
         raise HTTPException(403, "You are not an approver for this request")
     if ap["requested_by"] == member["user_id"] and member["role"] != "admin":
@@ -199,9 +216,20 @@ async def decide(aid: str, decision: str, body: Decision, member: dict = Depends
         raise HTTPException(409, "Already decided")
     if decision == "reject" and not body.comment.strip():
         raise HTTPException(422, "A comment is required when rejecting")
+    step = {"level": ap.get("level", 0) + 1, "role": ap["approver_role"], "decision": decision, "by": member.get("name", ""), "by_id": member["user_id"],
+            "on_behalf": ap["approver_role"] != member["role"] and member["role"] != "admin", "comment": body.comment, "at": now()}
+    levels = ap.get("levels") or [ap["approver_role"]]
+    if decision == "approve" and ap.get("level", 0) + 1 < len(levels):
+        nxt = ap.get("level", 0) + 1
+        res = await db.approvals.update_one({"id": aid, "status": "pending", "level": ap.get("level", 0)},
+                                            {"$set": {"level": nxt, "approver_role": levels[nxt], "escalated": False}, "$push": {"steps": step}})
+        if res.modified_count == 0:
+            raise HTTPException(409, "Already decided")
+        await audit(member, "approval_step", ap["entity"], ap["record_id"], f"level {nxt} of {len(levels)} approved; next: {levels[nxt]}")
+        return {"ok": True, "next_level": levels[nxt]}
     res = await db.approvals.update_one({"id": aid, "status": "pending"}, {"$set": {
         "status": "approved" if decision == "approve" else "rejected", "decided_by": member.get("name", ""), "decided_by_id": member["user_id"],
-        "decided_at": now(), "comment": body.comment}})
+        "decided_at": now(), "comment": body.comment}, "$push": {"steps": step}})
     if res.modified_count == 0:
         raise HTTPException(409, "Already decided")
     try:
@@ -292,7 +320,8 @@ async def org_get(member: dict = Depends(current_member)):
 
 
 ORG_FIELDS = {"name", "legal_name", "gstin", "pan", "state", "address", "city", "timezone", "currency", "fiscal_start", "books_locked_until",
-              "discount_approval_threshold", "po_approval_threshold", "tan", "brand_color", "logo_url", "branches"}
+              "discount_approval_threshold", "po_approval_threshold", "tan", "brand_color", "logo_url", "branches",
+              "theme_primary", "theme_sidebar", "logo_file_id", "expense_limits"}
 
 
 @api.patch("/organization")
@@ -307,6 +336,11 @@ async def org_patch(body: dict = Body(...), member: dict = Depends(require_role(
                     raise ValueError
     except (TypeError, ValueError):
         raise HTTPException(422, "Approval thresholds must be valid non-negative numbers (discount ≤ 100%)")
+    for k in ("theme_primary", "theme_sidebar"):
+        if changes.get(k) and not re.fullmatch(r"#[0-9A-Fa-f]{6}", changes[k]):
+            raise HTTPException(422, "Colours must be 6-digit hex codes like #FACC15")
+    if changes.get("logo_file_id") and not await db.files.find_one({"id": changes["logo_file_id"], "tenant_id": tenant(), "content_type": {"$regex": "^image/"}}):
+        raise HTTPException(422, "Logo must be an uploaded image")
     await db.organizations.update_one({"tenant_id": tenant()}, {"$set": {**changes, "updated_at": now()}})
     await audit(member, "configure", "organizations", tenant(), ", ".join(changes))
     return await get_org()
@@ -375,6 +409,8 @@ from platform_api import router as platform_router  # noqa: E402
 app.include_router(platform_router)
 from billing import router as billing_router  # noqa: E402
 app.include_router(billing_router)
+app.include_router(workspace.router)
+app.include_router(modules.router)
 app.include_router(api)
 app.include_router(clerk_router)
 app.add_middleware(CORSMiddleware, allow_credentials=False, allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
@@ -392,6 +428,8 @@ async def startup():
         await seed()
         from seed_hr import seed_platform
         await seed_platform()
+        from seed_work import seed_work
+        await seed_work()
     except Exception as exc:
         log.exception("seed failed: %s", exc)
     try:

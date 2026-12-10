@@ -26,6 +26,7 @@ export function Cell({ col, row }) {
     case "date": return <span className="whitespace-nowrap">{fdate(v)}</span>;
     case "status": return <StatusBadge value={v} />;
     case "label": return <span>{label(v) || "—"}</span>;
+    case "list": return <span>{(v || []).join(" → ") || "—"}</span>;
     case "bool": return <span>{v ? "Yes" : "No"}</span>;
     case "sla": return <StatusBadge value={slaOf(row)} />;
     case "flag": return v ? <span className="inline-flex items-center gap-1 text-yellow-700 text-xs"><AlertTriangle className="h-3.5 w-3.5" />{v === true ? "Flagged" : v}</span> : null;

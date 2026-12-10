@@ -256,6 +256,11 @@ async def download(fid: str, member: dict = Depends(current_member)):
         ok = bool(await db.employee_documents.find_one({"tenant_id": tenant(), "file_id": fid, **access("employee_documents", member)}))
     if not ok and can_read("hr_documents", member):
         ok = bool(await db.hr_documents.find_one({"tenant_id": tenant(), "file_id": fid}))
+    for ent in ("library_documents", "expense_claims", "contracts", "candidates"):
+        if not ok and can_read(ent, member):
+            ok = bool(await db[ent].find_one({"tenant_id": tenant(), "$or": [{"file_id": fid}, {"versions.file_id": fid}], **access(ent, member)}))
+    if not ok and (await get_org()).get("logo_file_id") == fid:
+        ok = True
     if not ok:
         raise HTTPException(403, "Not allowed")
     data, ctype = await run_in_threadpool(storage.get_object, f["storage_path"])

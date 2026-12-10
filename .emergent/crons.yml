@@ -7,3 +7,11 @@ crons:
     endpoint: "{{BASE_URL}}/api/cron/expiry-reminders"
     method: POST
     enabled: true
+  - name: daily-ops
+    description: "Escalates overdue approvals and tasks, raises contract renewal tasks and expires lapsed contracts (8:00 IST daily)"
+    cron: "0 8 * * *"
+    timezone: "Asia/Kolkata"
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    endpoint: "{{BASE_URL}}/api/cron/daily-ops"
+    method: POST
+    enabled: true

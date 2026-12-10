@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, FileDown, Pencil } from "lucide-react";
 import { openFile } from "@/lib/files";
 import PeoplePanel from "@/components/hr/PeoplePanel";
+import { AssetPanel, DocumentPanel, TaskPanel } from "@/components/work/WorkPanels";
 import { PayrollRun, PayslipView } from "@/pages/Payroll";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -94,6 +95,9 @@ function GenericDetail({ entity, rec, reload }) {
         </Panel>
       )}
       {entity === "employees" && <PeoplePanel rec={rec} reload={reload} />}
+      {cfg.panel === "task" && <TaskPanel rec={rec} reload={reload} />}
+      {cfg.panel === "document" && <DocumentPanel rec={rec} reload={reload} />}
+      {cfg.panel === "asset" && <AssetPanel rec={rec} />}
       {(cfg.related || []).map((r) => <Related key={r.entity} rel={r} id={rec.id} />)}
       <History items={rec._history} />
       {cfg.fields && (

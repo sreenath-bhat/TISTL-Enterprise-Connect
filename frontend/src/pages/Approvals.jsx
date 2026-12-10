@@ -20,10 +20,10 @@ export default function Approvals() {
       refreshApprovals();
     } catch (e) { toast.error(errMsg(e)); throw e; }
   };
-  const canDecide = (a) => a.status === "pending" && (me.user.role === "admin" || (a.approver_role === me.user.role && a.requested_by !== me.user.user_id));
+  const canDecide = (a) => a.can_decide ?? (a.status === "pending" && (me.user.role === "admin" || (a.approver_role === me.user.role && a.requested_by !== me.user.user_id)));
   return (
     <>
-      <PageHeader eyebrow="Workflow" title="Approval inbox" subtitle="Discounted quotes and high-value purchase orders route here. Every decision is audit-logged." />
+      <PageHeader eyebrow="Workflow" title="Approval inbox" subtitle="Quotes, purchase orders, expense claims, requisitions and contracts route here by your approval rules. Every decision is audit-logged." />
       <div className="flex gap-1">
         {["pending", "approved", "rejected"].map((t) => (
           <button key={t} data-testid={`approvals-tab-${t}`} onClick={() => setTab(t)}
@@ -38,9 +38,11 @@ export default function Approvals() {
             <Panel key={a.id} testid={`approval-card-${a.record_number}`}>
               <div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
                 <div className="space-y-1">
-                  <div className="flex items-center gap-2"><StatusBadge value={a.status} /><span className="text-xs uppercase tracking-wider text-slate-400">{label(a.entity)} · approver: {a.approver_role}</span></div>
+                  <div className="flex items-center gap-2"><StatusBadge value={a.status} /><span className="text-xs uppercase tracking-wider text-slate-400">{label(a.entity)} · approver: {a.approver_role}{a.levels?.length > 1 && ` · level ${Math.min((a.level || 0) + 1, a.levels.length)} of ${a.levels.length}`}</span>
+                    {a.escalated && <span className="rounded-full bg-red-600 px-2 py-0.5 text-[10px] font-bold uppercase text-white" data-testid={`approval-escalated-${a.record_number}`}>Escalated</span>}</div>
                   <Link to={`/app/${a.entity}/${a.record_id}`} className="block text-base font-semibold text-slate-900 hover:text-yellow-700" data-testid={`approval-link-${a.record_number}`}>{a.title}</Link>
                   <p className="text-sm text-slate-500">{a.reason} · requested by {a.requested_by_name} · {fdatetime(a.created_at)}</p>
+                  {a.steps?.length > 0 && <p className="text-xs text-slate-500" data-testid={`approval-steps-${a.record_number}`}>{a.steps.map((st) => `${label(st.decision)} by ${st.by || "system"} (${st.role})${st.on_behalf ? " on behalf" : ""}`).join(" → ")}</p>}
                   {a.decided_by && <p className="text-xs text-slate-500">Decided by {a.decided_by} · {fdatetime(a.decided_at)} {a.comment && `· “${a.comment}”`}</p>}
                 </div>
                 <div className="flex items-center gap-3">

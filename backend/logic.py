@@ -32,7 +32,7 @@ ENTITIES = {
     "journals": dict(module="finance", prefix="JV", required=["date", "memo"], search=["number", "memo", "reference"], status="draft",
                      editable={"draft"}),
     "projects": dict(module="projects", prefix="PRJ", required=["name"], search=["name", "number", "account_name"], write={"admin", "operations"}, status="active"),
-    "tasks": dict(module="projects", required=["title", "project_id"], search=["title"], write={"admin", "operations", "member"}, status="todo",
+    "tasks": dict(module="work", prefix="TSK", required=["title"], search=["title", "assignee_name", "project_name", "number"], status="todo",
                   status_editable=True),
     "timesheets": dict(module="projects", required=["project_id", "date", "hours"], search=["user_name", "notes"], write={"admin", "operations", "member"},
                        own={"member"}, status="draft", editable={"draft", "rejected"}),
@@ -41,9 +41,14 @@ ENTITIES = {
     "kb_articles": dict(module="support", required=["title", "body"], search=["title", "category"], read={"member", "sales"}, status="published"),
 }
 FILTERS = {"account_id", "project_id", "deal_id", "invoice_id", "item_id", "warehouse_id", "vendor_id", "stage", "type", "priority",
-           "category", "user_id", "source", "direction", "billable", "assignee_id", "employee_id", "department_id", "run_id", "leave_type", "doc_type", "month", "cycle", "manager_id", "bill_id", "sales_order_id", "quote_id"}
+           "category", "user_id", "source", "direction", "billable", "assignee_id", "employee_id", "department_id", "run_id", "leave_type", "doc_type", "month", "cycle", "manager_id", "bill_id", "sales_order_id", "quote_id",
+           "parent_id", "requisition_id", "candidate_id", "kind", "entity", "custodian_id", "party_type", "recurrence", "team", "interviewer_id"}
 PROTECTED = {"id", "_id", "tenant_id", "number", "status", "version", "created_at", "created_by", "updated_at", "subtotal", "tax_total",
-             "total", "cgst", "sgst", "igst", "amount_paid", "balance", "journal_id", "thread", "user_id", "user_name"}
+             "total", "cgst", "sgst", "igst", "amount_paid", "balance", "journal_id", "thread", "user_id", "user_name",
+             "employee_user_id", "employee_email", "employee_name", "policy_breach", "policy_limit", "advance_balance", "paid_amount", "advance_adjusted",
+             "book_value", "movements", "custodian_id", "custodian_name", "custodian_email", "doc_version", "versions", "ack_count", "approved_by",
+             "approved_at", "renewals", "comments", "escalated", "next_task_id", "delegator_id", "delegator_name", "delegator_role", "filled",
+             "renewal_task_id", "settled_at", "sale_value", "gain_loss", "employee_number", "offer_ctc", "joining_date", "rating", "feedback"}
 STAGES = {"qualification": 20, "needs_analysis": 40, "proposal": 60, "negotiation": 80}
 SLA_HOURS = {"urgent": (1, 4), "high": (2, 8), "medium": (4, 24), "low": (8, 48)}
 ACCOUNT_NAMES = {"1000": "Cash in Hand", "3000": "Owner's Capital", "5000": "Cost of Goods Sold", "5200": "Salaries & Wages",
@@ -54,6 +59,8 @@ ACCOUNT_NAMES = {"1000": "Cash in Hand", "3000": "Owner's Capital", "5000": "Cos
 
 def roles_for(entity: str):
     e = ENTITIES[entity]
+    if "roles" in e:
+        return set(e["roles"][0]) | set(e["roles"][1]), set(e["roles"][1])
     from core import MODULE_ACCESS
     write = set(e.get("write") or MODULE_ACCESS[e["module"]])
     return write | MODULE_ACCESS[e["module"]] | set(e.get("read", set())), write
@@ -150,9 +157,16 @@ async def prepare(entity: str, doc: dict, member: dict, creating: bool):
                          "debit": r2(l.get("debit")), "credit": r2(l.get("credit"))} for l in doc.get("lines") or []]
         doc["total_debit"] = r2(sum(l["debit"] for l in doc["lines"]))
         doc["total_credit"] = r2(sum(l["credit"] for l in doc["lines"]))
+    for f in ENTITIES[entity].get("unique", []):
+        if doc.get(f) and await db[entity].find_one({"tenant_id": tenant(), f: {"$regex": f"^{_re(str(doc[f]).strip())}$", "$options": "i"}, "id": {"$ne": doc.get("id")}}):
+            fail(409, f"Another record already uses this {f.replace('_', ' ')}")
     if ENTITIES[entity]["module"] == "hr":
         from hr import prepare_hr
         await prepare_hr(entity, doc, member, creating)
+    from workspace import prepare_work
+    await prepare_work(entity, doc, member, creating)
+    from modules import prepare_modules
+    await prepare_modules(entity, doc, member, creating)
 
 
 async def _round_robin():
@@ -218,11 +232,22 @@ async def save(entity: str, doc: dict, member: dict, action: str, fields: dict):
 
 
 # ---------- Approvals ----------
-async def request_approval(entity: str, doc: dict, member: dict, title: str, amount: float, reason: str, approver_role: str):
+async def approval_rule(entity: str, amount: float):
+    rules = await db.approval_rules.find({"tenant_id": tenant(), "entity": entity, "status": "active", "min_amount": {"$lte": float(amount or 0)}},
+                                         {"_id": 0}).sort("min_amount", -1).to_list(1)
+    return rules[0] if rules else None
+
+
+async def request_approval(entity: str, doc: dict, member: dict, title: str, amount: float, reason: str, approver_role: str, rule: dict = None):
+    rule = rule or await approval_rule(entity, amount)
+    levels = rule["levels"] if rule else [approver_role]
+    hours = float((rule or {}).get("escalate_after_hours") or 48)
     await db.approvals.insert_one({
         "id": new_id(), "tenant_id": tenant(), "entity": entity, "record_id": doc["id"], "record_number": doc.get("number", ""),
-        "title": title, "amount": amount, "reason": reason, "approver_role": approver_role, "status": "pending",
-        "requested_by": member["user_id"], "requested_by_name": member.get("name", ""), "created_at": now()})
+        "title": title, "amount": amount, "reason": reason + (f" · rule: {rule['name']}" if rule else ""), "approver_role": levels[0], "status": "pending",
+        "levels": levels, "level": 0, "steps": [], "rule_id": (rule or {}).get("id"), "escalated": False,
+        "escalate_at": (datetime.now(timezone.utc) + timedelta(hours=hours)).isoformat(), "requested_by": member["user_id"],
+        "requested_by_name": member.get("name", ""), "created_at": now()})
 
 
 async def apply_decision(approval: dict, decision: str, member: dict):
@@ -326,10 +351,11 @@ async def quote_submit(d, b, m):
     org = await get_org()
     limit = float(org.get("discount_approval_threshold", 10))
     max_disc = max(l["discount_pct"] for l in d["lines"])
-    if max_disc > limit:
+    rule = await approval_rule("quotes", d["total"])
+    if max_disc > limit or rule:
         d = await save("quotes", d, m, "submit", {"status": "pending_approval"})
         await request_approval("quotes", d, m, f"Quote {d['number']} for {d.get('account_name')}", d["total"],
-                               f"Discount {max_disc}% exceeds {limit}% threshold", "admin")
+                               f"Discount {max_disc}% exceeds {limit}% threshold" if max_disc > limit else "Approval rule", "admin", rule)
         return d
     return await save("quotes", d, m, "submit", {"status": "approved"})
 
@@ -408,10 +434,11 @@ async def po_submit(d, b, m):
     if not d.get("lines"):
         fail(422, "Add at least one line")
     org = await get_org()
-    if d["total"] > float(org.get("po_approval_threshold", 100000)):
+    rule = await approval_rule("purchase_orders", d["total"])
+    if d["total"] > float(org.get("po_approval_threshold", 100000)) or rule:
         d = await save("purchase_orders", d, m, "submit", {"status": "pending_approval"})
         await request_approval("purchase_orders", d, m, f"PO {d['number']} to {d.get('vendor_name')}", d["total"],
-                               "PO value exceeds approval threshold", "finance")
+                               "PO value exceeds approval threshold", "finance", rule)
         return d
     return await save("purchase_orders", d, m, "submit", {"status": "approved"})
 
@@ -656,6 +683,8 @@ def access(entity: str, member: dict, write=False, create=False) -> dict:
         raise HTTPException(403, "You don't have access to this module")
     if write and member["read_only"]:
         raise HTTPException(403, "Your subscription has expired. The workspace is read-only until the plan is renewed.")
+    if not write and e.get("reader_filter") and member["role"] not in write_roles:
+        return e["reader_filter"]
     if member["role"] not in e.get("own", set()):
         return {}
     own = {e.get("own_field", "created_by"): member.get(e.get("own_value", "user_id")) or "__none__"}

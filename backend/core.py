@@ -37,8 +37,9 @@ MODULE_ACCESS = {
     "support": {"admin", "support"},
     "hr": {"admin", "hr"},
     "admin": {"admin"},
+    "work": set(ROLES),
 }
-SYSTEM = {"user_id": "system", "name": "System", "role": "admin", "email": "", "plan_modules": ALL_MODULES}
+SYSTEM = {"user_id": "system", "name": "System", "role": "admin", "email": "", "plan_modules": [*ALL_MODULES, "work"]}
 
 
 def tenant() -> str:
@@ -144,6 +145,15 @@ async def current_member(user: dict = Depends(require_user)) -> dict:
             tid, role = DEMO_TENANT, "admin"
         else:
             tid, role = (member or {}).get("tenant_id"), (member or {}).get("role") or DEFAULT_ROLE
+            if not tid:
+                from workspace import sso_provision
+                jit = await sso_provision(uid, verified, cu)
+                if jit:
+                    org = await db.organizations.find_one({"tenant_id": jit[0]}, {"_id": 0}) or {}
+                    limit = (org.get("subscription") or {}).get("max_users", 0)
+                    if limit and await seats_used(jit[0]) >= limit:
+                        raise HTTPException(403, "Your organisation has reached its user limit. Ask your administrator to upgrade the plan.")
+                    tid, role = jit
         fields = {"role": role, "tenant_id": tid, "email": email, "name": (member or {}).get("name") or name, "is_super": is_super}
         try:
             member = await db.users.find_one_and_update(
@@ -168,7 +178,7 @@ async def current_member(user: dict = Depends(require_user)) -> dict:
         raise HTTPException(status_code=403, detail="Your organisation's account is suspended. Contact the platform administrator.")
     expired = bool(sub.get("expiry_date")) and sub["expiry_date"] < date.today().isoformat()
     await db.users.update_one({"user_id": uid}, {"$set": {"last_login": now()}})
-    return {**member, "env": ENV, "role": effective_role(member["role"]), "plan_modules": sub.get("modules", ALL_MODULES),
+    return {**member, "env": ENV, "role": effective_role(member["role"]), "plan_modules": [*sub.get("modules", ALL_MODULES), "work"],
             "read_only": expired, "is_super": bool(member.get("is_super"))}
 
 
