@@ -219,7 +219,7 @@ class TestBankRec:
     def test_import_auto_manual_book(self, c):
         f = c["finance"]
         d = date.today().isoformat()
-        inv = f.post("/v1/invoices", {"account_id": S["inv"]["account_id"], "lines": [{"description": f"{TOK} bank", "qty": 1, "rate": 20000, "gst_rate": 18}]}).json()
+        inv = f.post("/v1/invoices", {"account_id": f.get("/v1/accounts", params={"limit": 1}).json()["items"][0]["id"], "lines": [{"description": f"{TOK} bank", "qty": 1, "rate": 20000, "gst_rate": 18}]}).json()
         track("invoices", inv)
         track("invoices", act(f, "invoices", inv["id"], "post").json())
         p1 = track("payments", f.post("/v1/payments", {"invoice_id": inv["id"], "amount": 7777.71}).json())

@@ -22,7 +22,7 @@ function Upload({ k, labelText, s, set }) {
     <div className="flex flex-wrap items-center gap-2">
       <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium hover:bg-yellow-50" data-testid={`${k}-upload`}>
         <ImageUp className="h-4 w-4" />{s[k] ? `Replace ${labelText.toLowerCase()}` : `Upload ${labelText.toLowerCase()}`}
-        <input type="file" accept="image/png,image/jpeg" className="hidden" data-testid={`${k}-input`} onChange={(e) => pick(e.target.files?.[0])} />
+        <input type="file" accept="image/png,image/jpeg" className="hidden" data-testid={`${k}-input`} onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ""; }} />
       </label>
       {s[k] && <Button size="sm" variant="ghost" onClick={() => set({ ...s, [k]: null })} data-testid={`${k}-remove`}><Trash2 className="mr-1 h-3.5 w-3.5" />Remove</Button>}
     </div>
@@ -80,7 +80,7 @@ export default function IdCardDesign() {
           </div>
         </Panel>
         <Panel title="Live preview" testid="id-design-preview">
-          <div className="flex flex-col items-center gap-4 p-5" style={{ zoom: 1.4 }}>
+          <div className="flex flex-col items-center gap-4 p-5 sm:[zoom:1.4]">
             <CardFront card={SAMPLE} s={s} testid="id-preview-front" />
             <CardBack card={SAMPLE} s={s} testid="id-preview-back" />
           </div>

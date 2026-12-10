@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import { ChevronRight, MapPin, Wrench } from "lucide-react";
 import { ErrorNote, Loading, PageHeader, StatusBadge } from "@/components/common/ui";
 import { useFetch } from "@/lib/api";
-import { fdatetime } from "@/lib/format";
+import { flocal } from "@/lib/format";
 
 export default function MyVisits() {
   const { data, error } = useFetch("/field/my-visits");
@@ -18,7 +18,7 @@ export default function MyVisits() {
             className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 transition-colors hover:border-yellow-400 hover:bg-yellow-50/50">
             <span className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-slate-900 text-yellow-400"><Wrench className="h-5 w-5" /></span>
             <div className="min-w-0 flex-1">
-              <p className="text-xs font-semibold text-slate-500">{v.number} · {fdatetime(v.scheduled_at)}{v.priority ? ` · ${v.priority}` : ""}</p>
+              <p className="text-xs font-semibold text-slate-500">{v.number} · {flocal(v.scheduled_at)}{v.priority ? ` · ${v.priority}` : ""}</p>
               <p className="truncate text-base font-semibold text-slate-900">{v.account_name}</p>
               <p className="truncate text-sm text-slate-600">{v.equipment ? `${v.equipment} — ` : ""}{v.problem}</p>
               {v.site_address && <p className="mt-0.5 flex items-center gap-1 truncate text-xs text-slate-500"><MapPin className="h-3 w-3" />{v.site_address}</p>}

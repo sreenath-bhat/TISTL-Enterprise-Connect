@@ -138,7 +138,7 @@ class TestRuleSuggestions:
         csv = "date,description,amount,reference\n" + "".join(f"{d},NEFT {WORD} WASHING {i}{U},-{100 + i},TEST{U}{i}\n" for i in range(4))
         r = f.post("/bank/import", {"csv": csv})
         assert r.status_code == 200, r.text
-        lines = sorted([x for x in f.get("/v1/bank_lines", params={"search": WORD, "limit": 50}).json()["items"]], key=lambda x: x["reference"])
+        lines = sorted([x for x in f.get("/v1/bank_lines", params={"search": WORD, "limit": 50}).json()["items"] if WORD in x["description"]], key=lambda x: x["reference"])
         CREATED["bank_lines"] += [x["id"] for x in lines]
         assert len(lines) == 4
         for i, ln in enumerate(lines[:3]):

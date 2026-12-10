@@ -12,7 +12,7 @@ const TYPES = ["gst_certificate", "pan_card", "cancelled_cheque", "bank_letter",
 function QuickUpload({ rec, done }) {
   const { api, me } = useApi();
   const [type, setType] = useState("gst_certificate");
-  if (!me.permissions.vendor_documents?.write) return null;
+  if (!me.permissions.vendor_documents?.write || !["onboarding", "rejected", "active"].includes(rec.status)) return null;
   const pick = async (file) => {
     if (!file) return;
     try {
@@ -26,7 +26,7 @@ function QuickUpload({ rec, done }) {
     <div className="flex items-center gap-2">
       <select className={`${inputCls} h-8 w-48 py-0 text-xs`} value={type} onChange={(e) => setType(e.target.value)} data-testid="vendor-doc-type">{TYPES.map((t) => <option key={t} value={t}>{label(t)}</option>)}</select>
       <label className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-yellow-400 px-3 py-1.5 text-xs font-semibold text-slate-900 hover:bg-yellow-300" data-testid="vendor-doc-upload">
-        <Upload className="h-3.5 w-3.5" />Upload<input type="file" className="hidden" data-testid="vendor-doc-input" onChange={(e) => pick(e.target.files?.[0])} />
+        <Upload className="h-3.5 w-3.5" />Upload<input type="file" className="hidden" data-testid="vendor-doc-input" onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ""; }} />
       </label>
     </div>
   );

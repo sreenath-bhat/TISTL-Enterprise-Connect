@@ -18,7 +18,7 @@ export function IdCardPrint() {
   const land = s.data.orientation === "landscape";
   const print = async () => {
     window.print();
-    if (["admin", "hr"].includes(me.user.role)) { try { await api.post(`/v1/id_cards/${id}/actions/printed`, {}); } catch (e) { toast.error(errMsg(e)); } }
+    if (["admin", "hr"].includes(me.user.role) && window.confirm("Did the card print correctly? Click OK to record the print.")) { try { await api.post(`/v1/id_cards/${id}/actions/printed`, {}); } catch (e) { toast.error(errMsg(e)); } }
   };
   return (
     <div className="min-h-screen bg-slate-100 p-6 print:bg-white print:p-0">

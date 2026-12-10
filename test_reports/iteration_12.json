@@ -1,0 +1,47 @@
+{
+  "summary": "Frontend-only test of iteration 12 features (backend not retested; test_iteration12_features.py was 21/21 before this run). Every requested flow works from start to finish: GST return drafts (GSTR-1/3B tabs, period input, stats, JSON download), compliance calendar draft links, the admin GST link and compliance owners (success toast + survives reload); bank rule suggestions (accept creates a rule and books the waiting line, dismiss removes the suggestion); field service on a 390x844 phone as the operations user (My visits -> start -> work done/part/hours/signer/signature -> complete -> job report) and admin Raise invoice (INV created, status Invoiced); ID cards (design preview, field chips, orientation, template upload + save survives reload, issue-missing toast, auto card for a new employee, photo upload, print page with front/back + Print button, public verify 'Valid employee ID card' with no login, bad token rejected, member sees own card on /app/hr/me); vendors (form has address/GST/PAN/bank/MSME/TDS fields, 'Sai Facility Services' checklist renders, docs tick items, Submit -> Pending Approval, finance Approves on /app/approvals -> Active, Vendor Documents in the Inventory nav). Found 1 medium bug (ID card layout breaks on mobile) and several minor ones.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/v1/bank_lines?search=, GET /api/v1/vendors?search=", "issue": "Search is loose: searching the unique word 'QUOKKAACC' also returned lines for 'QUOKKADISKBIVL', and searching 'Sai' returned 6 unrelated vendors. This looks like token-based or $text OR matching. The UI list search inherits the same noise."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "IdCardPanel / CardPair on mobile (390px), seen on /app/hr/me", "issue": "With a landscape design, CardPair applies zoom:1.5 inside a flex-wrap row. The card front shrinks to about 308x306 px instead of keeping the 85.6:54 ratio. Text wraps, values like 'Engineering' spill past the card edge, and the Phone/Joined rows run into the QR code. Fix: add flex-shrink-0 to the cards and scale zoom to the viewport (or skip zoom on small screens / let the card scroll sideways).", "selector": "[data-testid='id-card-panel'] [data-testid='id-card-front']", "priority": "MEDIUM"},
+      {"component": "VendorPanel QuickUpload", "issue": "The file input value is never reset after an upload. If the user picks the same file again (e.g. one PDF holding both PAN and cheque, or a retry after choosing the wrong doc type), onChange does not fire and nothing happens, with no message. Reproduced: uploading the same file for gst_certificate, then pan_card, then cancelled_cheque created only one document. Fix: set e.target.value = '' after pick(). The same pattern exists in IdCardDesign Upload and IdCardPanel id-photo-input.", "selector": "[data-testid='vendor-doc-input']", "priority": "LOW"},
+      {"component": "Service visit detail (RecordDetail generic fields)", "issue": "The Labour Rate field shows '500%' instead of '₹500'. The generic formatter seems to treat keys ending in '_rate' as a percentage.", "selector": "[data-testid='field-labour_rate']", "priority": "LOW"},
+      {"component": "CardBack (IdCard.jsx)", "issue": "The back of the card always shows blood group and emergency contact, even when those chips are switched off in the design. The front respects s.fields; the back does not.", "selector": "[data-testid='id-preview-back']", "priority": "LOW"},
+      {"component": "MyVisits / service visit scheduled_at", "issue": "scheduled_at is stored as a naive local datetime-local string, but fdatetime shows it in Asia/Kolkata. A browser outside IST shifts the time: entered 10:30, shown as 04:00 pm. Store it with a timezone offset, or show naive values without converting.", "selector": "[data-testid^='my-visit-SV']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "ID card design preview / employee ID card panel", "issues": ["White card (especially the back) sits on a white panel with no border or shadow, so you cannot see where the card ends. Add a border or shadow like the print page has.", "id-card-meta shows raw ISO dates ('issued 2026-12-10 · valid until 2029-12-09'). Use fdate."]},
+      {"screen": "Vendor Documents list / vendor doc-type select", "issues": ["label() gives 'Pan Card' and 'Gst Certificate'. These should read 'PAN card' and 'GST certificate' (extend the acronym fixes in label())."]},
+      {"screen": "Compliance calendar header", "issues": ["The 'GST return drafts' link wraps onto 2 lines next to the long subtitle at 1920px. Make it a button or add whitespace-nowrap."]},
+      {"screen": "Vendor detail (pending_approval)", "issues": ["The Upload control is still shown while the vendor is pending approval. Hide it, or note that changes will need approval again."]}
+    ]
+  },
+  "test_report_links": ["/app/tests/ui_setup_iter12_bank.py", "/app/backend/tests/test_iteration12_features.py"],
+  "action_items": [
+    "Fix ID card layout on mobile: CardPair zoom 1.5 + flex shrink distorts the landscape card on /app/hr/me and the employee page at 390px.",
+    "Reset file input values after upload in VendorPanel QuickUpload, IdCardDesign Upload and IdCardPanel photo input.",
+    "Show labour_rate as currency, not a percentage, on the service visit detail page.",
+    "Make CardBack respect s.fields for blood_group and emergency_contact.",
+    "Use one timezone for service visit scheduled_at (naive input vs IST display).",
+    "Minor polish: card border/shadow in previews, fdate in id-card-meta, PAN/GST casing in label(), nowrap on the compliance GST link."
+  ],
+  "critical_code_review_comments": [
+    "SignaturePad: up() runs on pointerleave too. If the finger slides off the canvas mid-stroke the signature is still captured, which is fine. But there is no resize handling: the canvas is sized once on mount, so rotating the phone leaves it at the wrong scale.",
+    "FieldVisitPanel 'mine' is true for every admin/support/operations user, not only the assigned technician. Any ops user can start or complete someone else's visit from the UI (the backend may allow this on purpose for dispatchers; confirm that is intended).",
+    "Compliance OwnerSettings.change sends the whole owners map built from data.obligations. Two admins editing at once will overwrite each other (last write wins).",
+    "IdCardPrint calls window.print() and then posts 'printed' even if the user cancels the print dialog, so print_count goes up on cancel.",
+    "Previous backend runs left vendors named 'Test Vendor 92001' / 'Test Vendor 30296' (no TEST_ prefix) and their documents in the demo tenant. Their cleanup did not remove them."
+  ],
+  "updated_files": ["/app/tests/ui_setup_iter12_bank.py (new, test setup helper only)"],
+  "success_rate": {"backend": "not retested (frontend only)", "frontend": "~92% (all 6 feature flows pass end to end; 1 medium mobile layout bug, several minor bugs)"},
+  "seed_data_creation": "Created by me and then deleted by id (via Mongo, because DELETE endpoints return 405): 8 TEST bank lines (QUOKKAACCIHBAY/QUOKKADISKBIVL) + 7 journals + 1 bank rule; service visit SV-00016 + draft invoice INV-00172; TEST-UIFS item + 2 stock movements; employee TEST_IdCard Emp 926759 (EMP-00086) + card IDC-00024; vendor TEST_UI Vendor 26856 (VEN-00039) + 3 vendor docs + approval; 5 files. The ID card design settings and the GSTR3B compliance owner were put back to their original values. Changes to demo data I could not undo: (1) the briefing asked me to press 'Issue cards to employees without one', which issued 9 ID cards to existing demo employees; these are kept. (2) The dismissed rule-suggestion marker for 'quokkadiskbivl services' and the uploaded ID template file stay (harmless). I did NOT run the onboarding flow on the demo vendor 'Sai Facility Services'. I only checked that its checklist renders, and ran the full flow on a TEST_ vendor instead so the demo record is untouched.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Clerk sign-in tickets are single-use: run `python3 /app/scripts/clerk_tokens.py --ticket` before every browser login. The id-field-* checkboxes are hidden, so click the parent label chip (label:has([data-testid=id-field-X])). Form testids follow <entity>-<field-with-dashes>-input, the create button is create-<entity>-button, record actions are action-<name>-button with confirm-ok. DELETE on /api/v1/* returns 405, so clean up by id in Mongo (pattern in test_iteration12_features.py). /app/tests/ui_setup_iter12_bank.py creates 2 rule suggestions (its DIS loop can fail because the search is loose; filter by description). Retest: mobile ID card layout on /app/hr/me, repeat upload of the same file in the vendor doc upload, labour_rate formatting."
+}

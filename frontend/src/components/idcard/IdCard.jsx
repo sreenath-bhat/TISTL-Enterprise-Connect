@@ -30,7 +30,7 @@ export function CardFront({ card, s, testid = "id-card-front" }) {
   const land = s.orientation === "landscape";
   const rows = (s.fields || []).filter((k) => k !== "designation" && value(card, k));
   return (
-    <div className="id-card relative overflow-hidden bg-white" style={{ ...size(s.orientation), color: s.text_color, fontFamily: "'IBM Plex Sans', system-ui, sans-serif" }} data-testid={testid}>
+    <div className="id-card relative shrink-0 overflow-hidden bg-white shadow-md ring-1 ring-slate-200 print:shadow-none print:ring-0" style={{ ...size(s.orientation), color: s.text_color, fontFamily: "'IBM Plex Sans', system-ui, sans-serif" }} data-testid={testid}>
       {bg ? <img src={bg} alt="" className="absolute inset-0 h-full w-full object-cover" data-testid="id-card-template" />
         : <div className="absolute inset-x-0 top-0" style={{ height: land ? "12mm" : "20mm", background: s.accent_color }} />}
       <div className="relative flex items-center gap-[1.5mm]" style={{ padding: "2.5mm 3mm" }}>
@@ -57,13 +57,13 @@ export function CardBack({ card, s, testid = "id-card-back" }) {
   const { api } = useApi();
   const bg = useFileUrl(api, s.back_file_id);
   return (
-    <div className="id-card relative overflow-hidden bg-white" style={{ ...size(s.orientation), color: s.text_color, fontFamily: "'IBM Plex Sans', system-ui, sans-serif" }} data-testid={testid}>
+    <div className="id-card relative shrink-0 overflow-hidden bg-white shadow-md ring-1 ring-slate-200 print:shadow-none print:ring-0" style={{ ...size(s.orientation), color: s.text_color, fontFamily: "'IBM Plex Sans', system-ui, sans-serif" }} data-testid={testid}>
       {bg && <img src={bg} alt="" className="absolute inset-0 h-full w-full object-cover" />}
       <div className="relative flex h-full flex-col items-center justify-center gap-[2mm] text-center" style={{ padding: "4mm" }}>
         {card.token && <div className="bg-white" style={{ padding: "1mm" }}><QRCodeSVG value={verifyUrl(card.token)} size={96} style={{ width: "20mm", height: "20mm" }} /></div>}
         <p style={{ fontSize: "2mm", opacity: 0.7 }}>Scan to verify · {card.number}</p>
-        {card.blood_group && <p style={{ fontSize: "2.4mm", fontWeight: 700 }}>Blood group: {card.blood_group}</p>}
-        {card.emergency_contact && <p style={{ fontSize: "2.2mm" }}>Emergency: {card.emergency_contact}</p>}
+        {card.blood_group && (s.fields || []).includes("blood_group") && <p style={{ fontSize: "2.4mm", fontWeight: 700 }}>Blood group: {card.blood_group}</p>}
+        {card.emergency_contact && (s.fields || []).includes("emergency_contact") && <p style={{ fontSize: "2.2mm" }}>Emergency: {card.emergency_contact}</p>}
         <p style={{ fontSize: "2mm", lineHeight: 1.4 }}>{s.back_text}</p>
         <p style={{ fontSize: "2mm", fontWeight: 600, lineHeight: 1.4 }}>{s.company}<br />{s.address}</p>
       </div>

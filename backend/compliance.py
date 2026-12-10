@@ -134,24 +134,22 @@ async def set_owners(body: dict, member: dict = Depends(current_member)):
     if member["role"] != "admin" or member["read_only"]:
         fail(403, "Only an admin can assign compliance owners")
     ok = {p["user_id"]: p["name"] for p in await _eligible()}
+    old = (await get_org()).get("compliance_owners") or {}
+    incoming = {**old, body["code"]: body.get("user_id") or ""} if "code" in body else (body.get("owners") or {})
     owners = {}
-    for code, uid in (body.get("owners") or {}).items():
+    for code, uid in incoming.items():
         if code not in OBLIGATIONS:
             fail(422, f"Unknown filing {code}")
         if uid and uid not in ok:
             fail(422, "Owners must be active admin, finance or HR users")
         if uid:
             owners[code] = uid
-    old = (await get_org()).get("compliance_owners") or {}
     await db.organizations.update_one({"tenant_id": tenant()}, {"$set": {"compliance_owners": owners}})
     moved = 0
-    for code in set(old) | set(owners):
-        if old.get(code) == owners.get(code):
-            continue
-        for it in await db.compliance_items.find({"tenant_id": tenant(), "code": code, "status": {"$in": ["pending", "overdue"]}, "task_id": {"$nin": [None, ""]}},
-                                                 {"_id": 0, "task_id": 1, "code": 1, "owner_role": 1}).to_list(200):
-            u = await _owner(it)
-            res = await db.tasks.update_one({"tenant_id": tenant(), "id": it["task_id"], "status": {"$ne": "done"}},
+    for it in await db.compliance_items.find({"tenant_id": tenant(), "status": {"$in": ["pending", "overdue"]}, "task_id": {"$nin": [None, ""]}},
+                                             {"_id": 0, "task_id": 1, "code": 1, "owner_role": 1}).to_list(2000):
+            u = await _owner(it, owners)
+            res = await db.tasks.update_one({"tenant_id": tenant(), "id": it["task_id"], "status": {"$ne": "done"}, "assignee_id": {"$ne": (u or {}).get("user_id", "")}},
                                             {"$set": {"assignee_id": (u or {}).get("user_id", ""), "assignee_name": (u or {}).get("name", ""), "assignee_email": (u or {}).get("email", "")}, "$inc": {"version": 1}})
             moved += res.modified_count
     await audit(member, "compliance_owners", "organizations", tenant(), ", ".join(f"{k}={ok[v]}" for k, v in owners.items()) or "defaults")
@@ -180,8 +178,8 @@ async def mark_filed(d, b, m):
 ACTIONS[("compliance_items", "file")] = mark_filed
 
 
-async def _owner(it: dict):
-    uid = ((await get_org()).get("compliance_owners") or {}).get(it["code"])
+async def _owner(it: dict, owners: dict | None = None):
+    uid = (owners if owners is not None else ((await get_org()).get("compliance_owners") or {})).get(it["code"])
     if uid:
         u = await db.users.find_one({"tenant_id": tenant(), "user_id": uid, "status": {"$ne": "revoked"}, "role": {"$in": list(OWNERS)}}, {"_id": 0})
         if u:

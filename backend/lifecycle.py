@@ -336,7 +336,7 @@ async def dismiss_suggestion(body: dict = Body(...), member: dict = Depends(requ
     tag = f"{body.get('key', '')}|{body.get('account_code', '')}|{body.get('direction', '')}"
     if not any(f"{x['key']}|{x['account_code']}|{x['direction']}" == tag for x in await rule_suggestions_list()):
         fail(404, "Suggestion not found")
-    await db.organizations.update_one({"tenant_id": tenant()}, {"$addToSet": {"bank_rule_dismissed": tag}})
+    await db.organizations.update_one({"tenant_id": tenant()}, [{"$set": {"bank_rule_dismissed": {"$setUnion": [{"$ifNull": ["$bank_rule_dismissed", []]}, [tag]]}}}])
     await audit(member, "rule_suggestion_dismissed", "bank_rules", tenant(), tag)
     return {"ok": True}
 

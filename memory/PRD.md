@@ -79,3 +79,16 @@
 - Duplicate-claim check: amount ±2%, date ±3d, merchant similarity/GSTIN; same receipt image blocked (sha256) before AI; flagged claims need explanation to submit; approver sees it.
 - SAML 2.0 (ADFS etc.): sso_saml.py (SP metadata, AuthnRequest redirect, signed-assertion verification via signxml, audience/issuer/time/InResponseTo/replay checks; encrypted assertions unsupported). Shared finish_login with OIDC.
 - Tests: iteration_11 + fixes (iteration11 suites pass with -n 0). Note: daily-ops cron tests create real compliance tasks in demo.
+
+## 2026-12-10 (night) — GST drafts, compliance owners, rule suggestions, field service, ID cards, vendor onboarding
+- GST return drafts: gst_returns.py `/api/compliance/gst-returns/{gstr1|gstr3b}?period=YYYY-MM` (admin/finance). GSTR-1 (B2B/B2CL/B2CS/CDNR/CDNUR/HSN/doc_issue) + GSTR-3B (3.1, ITC only for vendors with valid GSTIN, set-off, cash payable) with GSTN offline-tool JSON. UI /app/compliance/gst; links from compliance calendar items.
+- Compliance owners: org.compliance_owners {code:user_id}; PUT /api/compliance/owners (full map or {code,user_id}); open tasks realigned to owner on every save. NOTE get_org() is request-cached — pass fresh data explicitly.
+- Rule suggestions: lifecycle.desc_key (alpha words ≥3, noise removed, first 2); after 3 manual bookings same key/account/direction → /api/bank/rule-suggestions; dismiss stores org.bank_rule_dismissed; UI panel on BankRec.
+- Field service (support module): service_visits entity, actions start/complete(signature, parts deduct stock, photos, rating)/cancel/invoice; /api/field/my-visits; mobile UI /app/field + visit detail with SignaturePad.
+- ID cards: idcards.py; auto-issued on employee insert; design page /app/hr/id-card-design (front/back artwork, orientation, colours, fields, validity); print page /print/id-card/:id (CR80); public QR verify /verify/id/:token (no photo exposed); photo via PUT /api/hr/employees/{id}/photo.
+- Vendor onboarding: vendor_onboarding.py; vendors start "onboarding", GSTIN/PAN/IFSC/PIN validation, vendor_documents entity, checklist, submit→finance approval→active; POs/bills blocked for non-active vendors; bank-detail change on active vendor → re-approval.
+- Tests: tests/test_iteration12_features.py (21) + regression 89 pass; report /app/test_reports/iteration_12.json (frontend flows pass; minor UI issues fixed after).
+- Known: in-process unit test files conflict on event loop when run together (pass individually).
+
+## Backlog (next)
+- E-invoice IRN / e-way bill; vendor portal self-onboarding link; technician route map; ID card wallet pass; GST portal direct filing (API).

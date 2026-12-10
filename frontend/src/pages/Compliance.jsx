@@ -9,8 +9,7 @@ import { fdate, inr } from "@/lib/format";
 function OwnerSettings({ data, reload }) {
   const { api } = useApi();
   const change = async (code, uid) => {
-    const owners = Object.fromEntries(Object.entries(data.obligations).map(([k, o]) => [k, k === code ? uid : o.owner_id]).filter(([, v]) => v));
-    try { const r = await api.put("/compliance/owners", { owners }); toast.success(`Owner updated${r.data.tasks_reassigned ? ` · ${r.data.tasks_reassigned} open task(s) moved` : ""}`); reload(); } catch (e) { toast.error(errMsg(e)); }
+    try { const r = await api.put("/compliance/owners", { code, user_id: uid }); toast.success(`Owner updated${r.data.tasks_reassigned ? ` · ${r.data.tasks_reassigned} open task(s) moved` : ""}`); reload(); } catch (e) { toast.error(errMsg(e)); }
   };
   return (
     <details className="rounded-lg border border-slate-200 bg-white p-4 text-sm" data-testid="compliance-owners">
@@ -97,7 +96,7 @@ export default function Compliance() {
   return (
     <>
       <PageHeader eyebrow="Workspace" title="Compliance calendar" subtitle="GST, TDS, PF and ESI due dates for your company. A task and an email reminder go to the owner 7 days before each due date; mark items filed with the ARN or challan number.">
-        {["admin", "finance"].includes(me.user.role) && me.modules.includes("finance") && <Link to="/app/compliance/gst" className="text-sm font-medium text-yellow-700 hover:underline" data-testid="gst-returns-link">GST return drafts</Link>}
+        {["admin", "finance"].includes(me.user.role) && me.modules.includes("finance") && <Link to="/app/compliance/gst" className="whitespace-nowrap rounded-md border border-yellow-400 px-3 py-1.5 text-sm font-medium text-yellow-800 hover:bg-yellow-50" data-testid="gst-returns-link">GST return drafts</Link>}
       </PageHeader>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Due in 7 days" value={open.filter((i) => !i.overdue && i.days_left <= 7).length} testid="compliance-due-soon" accent />

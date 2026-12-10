@@ -7,13 +7,14 @@ import { Panel } from "@/components/common/ui";
 import { CardBack, CardFront } from "@/components/idcard/IdCard";
 import { errMsg, useApi, useFetch } from "@/lib/api";
 import { uploadFile } from "@/lib/files";
+import { fdate } from "@/lib/format";
 
 export function CardPair({ card, s }) {
   return (
-    <div className="flex flex-wrap items-start gap-4 p-4 sm:p-5" style={{ zoom: 1.5 }}>
+    <div className="overflow-x-auto"><div className="flex w-max flex-wrap items-start gap-4 p-4 sm:w-auto sm:p-5 sm:[zoom:1.5]">
       <CardFront card={card} s={s} />
       <CardBack card={card} s={s} />
-    </div>
+    </div></div>
   );
 }
 
@@ -40,7 +41,7 @@ export default function IdCardPanel({ emp, reload }) {
   const action = (
     <div className="flex flex-wrap gap-1.5">
       {(hr || self) && <Button size="sm" variant="outline" onClick={() => input.current?.click()} data-testid="id-photo-button"><Camera className="mr-1 h-3.5 w-3.5" />{emp.photo_file_id ? "Change photo" : "Add photo"}</Button>}
-      <input ref={input} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" data-testid="id-photo-input" onChange={(e) => onPhoto(e.target.files?.[0])} />
+      <input ref={input} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" data-testid="id-photo-input" onChange={(e) => { onPhoto(e.target.files?.[0]); e.target.value = ""; }} />
       {card && <Button size="sm" variant="outline" asChild data-testid="id-print-button"><Link to={`/print/id-card/${card.id}`} target="_blank"><Printer className="mr-1 h-3.5 w-3.5" />Print card</Link></Button>}
       {hr && <Button size="sm" variant="outline" onClick={issue} data-testid="id-issue-button"><RefreshCw className="mr-1 h-3.5 w-3.5" />{card ? "Re-issue" : "Issue card"}</Button>}
     </div>
@@ -48,7 +49,7 @@ export default function IdCardPanel({ emp, reload }) {
   return (
     <Panel title="Employee ID card" testid="id-card-panel" action={action}>
       {!s.data || !cards.data ? <p className="p-5 text-sm text-slate-500">Loading card…</p>
-        : card ? <><CardPair card={card} s={s.data} /><p className="px-5 pb-4 text-xs text-slate-500" data-testid="id-card-meta">Card {card.number} · issued {card.issued_on} · valid until {card.valid_until}. The QR code opens a public check that shows whether the card is still valid.</p></>
+        : card ? <><CardPair card={card} s={s.data} /><p className="px-5 pb-4 text-xs text-slate-500" data-testid="id-card-meta">Card {card.number} · issued {fdate(card.issued_on)} · valid until {fdate(card.valid_until)}. The QR code opens a public check that shows whether the card is still valid.</p></>
           : <p className="p-5 text-sm text-slate-500" data-testid="id-card-none">No active ID card. {hr ? "Issue one with the button above." : "Ask HR to issue your card."}</p>}
     </Panel>
   );

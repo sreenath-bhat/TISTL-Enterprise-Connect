@@ -7,8 +7,9 @@ export default function SignaturePad({ onChange }) {
   const drawing = useRef(false);
   const drawn = useRef(false);
   const [empty, setEmpty] = useState(true);
-  useEffect(() => {
+  const setup = () => {
     const c = ref.current;
+    if (!c) return;
     const ratio = window.devicePixelRatio || 1;
     c.width = c.offsetWidth * ratio;
     c.height = c.offsetHeight * ratio;
@@ -17,7 +18,13 @@ export default function SignaturePad({ onChange }) {
     ctx.lineWidth = 2.2;
     ctx.lineCap = "round";
     ctx.strokeStyle = "#0B1220";
-  }, []);
+  };
+  useEffect(() => {
+    setup();
+    const onResize = () => { setup(); drawn.current = false; setEmpty(true); onChange(null); };
+    window.addEventListener("orientationchange", onResize);
+    return () => window.removeEventListener("orientationchange", onResize);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const pos = (e) => { const r = ref.current.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   const down = (e) => { e.preventDefault(); ref.current.setPointerCapture(e.pointerId); drawing.current = true; const ctx = ref.current.getContext("2d"); ctx.beginPath(); ctx.moveTo(...pos(e)); };
   const move = (e) => { if (!drawing.current) return; const ctx = ref.current.getContext("2d"); ctx.lineTo(...pos(e)); ctx.stroke(); drawn.current = true; if (empty) setEmpty(false); };

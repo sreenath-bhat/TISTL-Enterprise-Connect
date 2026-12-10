@@ -184,7 +184,7 @@ async def stock_summary():
         out.append({"item_id": r["_id"]["i"], "warehouse_id": r["_id"]["w"], "sku": r["sku"], "item": r["item"], "warehouse": r["wh"],
                     "on_hand": r2(r["q"]), "reserved": r2(res), "available": r2(r["q"] - res), "reorder_level": it.get("reorder_level", 0),
                     "unit_cost": it.get("cost", 0), "value": r2(r["q"] * float(it.get("cost", 0)))})
-    return sorted(out, key=lambda x: (x["sku"], x["warehouse"]))
+    return sorted(out, key=lambda x: (x["sku"] or "", x["warehouse"] or ""))
 
 
 async def r_stock(q):
