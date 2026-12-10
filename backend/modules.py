@@ -449,6 +449,9 @@ async def scan_receipt(body: dict, member: dict = Depends(current_member)):
     raw, _ = await run_in_threadpool(storage.get_object, f["storage_path"])
     import hashlib
     rhash = hashlib.sha256(raw).hexdigest()
+    dup = await db.expense_claims.find_one({"tenant_id": tenant(), "receipt_hash": rhash, "status": {"$ne": "rejected"}}, {"_id": 0, "number": 1, "employee_name": 1})
+    if dup:
+        fail(409, f"This receipt image is already on claim {dup['number']} ({dup.get('employee_name')})")
     data = await read_receipt(raw)
     amount = data.get("amount")
     try:
@@ -469,5 +472,8 @@ async def scan_receipt(body: dict, member: dict = Depends(current_member)):
                                             "purpose": f"{merchant}: {str(data.get('summary') or '')[:120]}".strip(": "), "merchant": merchant,
                                             "merchant_gstin": (data.get("gstin") or "").upper(), "scanned": True, "receipt_hash": rhash,
                                             "scan_confidence": float(data.get("confidence") or 0)}, member)
+    extra = {"receipt_hash": rhash, "scan_confidence": float(data.get("confidence") or 0)}
+    await db.expense_claims.update_one({"id": claim["id"]}, {"$set": extra})
+    claim.update(extra)
     await audit(member, "receipt_scanned", "expense_claims", claim["id"], f"{merchant} ₹{amount}")
     return claim

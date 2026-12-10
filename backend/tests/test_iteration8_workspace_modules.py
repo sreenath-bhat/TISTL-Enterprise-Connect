@@ -120,7 +120,11 @@ class TestSso:
         # Iteration 10: enabling microsoft/okta now requires https issuer + client id + secret (422); saving it disabled without secret is setup_pending
         r = c["admin"].s.put(BASE + "/sso", json={"enabled": True, "provider": "microsoft", "domains": [self.dom], "issuer_url": "https://login.microsoftonline.com/x"})
         assert r.status_code == 422
+        # Iteration 11: issuer must be a tenant-specific GUID issuer even when disabled (multi-tenant issuer fix)
         r = c["admin"].s.put(BASE + "/sso", json={"enabled": False, "provider": "microsoft", "domains": [self.dom], "issuer_url": "https://login.microsoftonline.com/x"})
+        assert r.status_code == 422
+        r = c["admin"].s.put(BASE + "/sso", json={"enabled": False, "provider": "microsoft", "domains": [self.dom],
+                                                  "issuer_url": "https://login.microsoftonline.com/72f988bf-86f1-41af-91ab-2d7cd011db47/v2.0"})
         assert r.status_code == 200 and r.json()["status"] == "setup_pending"
         MDB.organizations.update_one({"tenant_id": "tistl-demo"}, {"$set": {"sso.enabled": True}})
         assert requests.post(f"{BASE}/public/sso/discover", json={"email": f"a@{self.dom}"}).json()["status"] == "setup_pending"
@@ -187,7 +191,9 @@ class TestApprovals:
     def _claim(self, cl, amount=12000):
         f = upload(cl, "TEST_receipt.png")
         e = create(cl, "expense_claims", {"kind": "claim", "category": "travel", "amount": amount, "date": D(0), "purpose": "TEST_trip", "file_id": f})
-        assert act(cl, "expense_claims", e["id"], "submit").status_code == 200
+        # Iteration 11: identical TEST claims are now flagged as possible duplicates -> submit with explanation
+        a = "submit_explained" if e.get("fraud_flags") else "submit"
+        assert act(cl, "expense_claims", e["id"], a, {"explanation": "TEST distinct trip"}).status_code == 200
         return e
 
     def test_multilevel_flow(self, c):

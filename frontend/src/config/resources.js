@@ -292,6 +292,7 @@ Object.assign(RESOURCES, {
     fields: [{ key: "code", required: true }, { key: "rate", type: "number", required: true, label: "Rate (%)" }, { key: "hsn_sac", label: "HSN / SAC" }, { key: "description" }],
   },
   job_requisitions: {
+    editable: ["draft", "rejected"],
     title: "Job Requisitions", module: "hr", singular: "Requisition",
     columns: [{ key: "number", label: "ID", mono: true }, { key: "title" }, { key: "department_name", label: "Department" }, { key: "positions", type: "num" },
       { key: "filled", type: "num" }, { key: "budget_ctc", label: "Budget CTC", type: "inr" }, { key: "status", type: "status" }],
@@ -334,7 +335,9 @@ Object.assign(RESOURCES, {
       { key: "duplicate_of", label: "Possible duplicate", type: "list" }, { key: "status", type: "status" }],
     fields: [{ key: "kind", type: "select", required: true, options: ["claim", "advance"], default: "claim", label: "Type (claim = reimburse spend · advance = money before travel)" },
       { key: "category", type: "select", required: true, options: EXP_CATS }, { key: "amount", type: "number", required: true, label: "Amount (₹)" },
-      { key: "date", type: "date", required: true, default: "today" }, { key: "purpose", required: true }, ref("project_id", "projects", "Project (optional)"), { key: "notes", type: "textarea" }],
+      { key: "date", type: "date", required: true, default: "today" }, { key: "purpose", required: true }, { key: "merchant", label: "Merchant / vendor" },
+      { key: "merchant_gstin", label: "Merchant GSTIN (if on bill)" }, ref("project_id", "projects", "Project (optional)"), { key: "notes", type: "textarea" }],
+    editable: ["draft", "rejected"],
     statuses: ["draft", "pending_approval", "approved", "disbursed", "reimbursed", "settled", "rejected"],
     actions: [{ name: "submit", label: "Submit for approval", primary: true, self: true, when: (r) => ["draft", "rejected"].includes(r.status) && !r.fraud_flags?.length },
       { name: "submit_explained", label: "Submit with explanation", primary: true, self: true, when: (r) => ["draft", "rejected"].includes(r.status) && r.fraud_flags?.length > 0,
@@ -358,6 +361,7 @@ Object.assign(RESOURCES, {
     panel: "asset",
   },
   contracts: {
+    editable: ["draft", "rejected"],
     title: "Contracts", module: "crm", singular: "Contract", upload: true, optionalFile: true,
     columns: [{ key: "number", label: "ID", mono: true }, { key: "title" }, { key: "party_name", label: "Party" }, { key: "party_type", type: "label" },
       { key: "value", type: "inr" }, { key: "end_date", label: "Ends", type: "date" }, { key: "auto_renew", label: "Auto-renew", type: "bool" }, { key: "status", type: "status" }],
@@ -376,6 +380,7 @@ Object.assign(RESOURCES, {
 
 Object.assign(RESOURCES, {
   credit_notes: {
+    editable: ["draft", "rejected"],
     title: "Credit Notes", module: "finance", singular: "Credit note",
     columns: [{ key: "number", label: "CN", mono: true }, { key: "invoice_number", label: "Invoice", mono: true }, { key: "account_name", label: "Customer" },
       { key: "taxable_amount", label: "Taxable", type: "inr" }, { key: "tax_amount", label: "GST", type: "inr" }, { key: "total", type: "inr" }, { key: "status", type: "status" }],
@@ -420,7 +425,9 @@ Object.assign(RESOURCES, {
       { key: "account_code", type: "select", required: true, label: "Book to ledger account", options: ["5200", "5300", "5350", "5150", "5100", "2300", "2100", "4300", "1050", "2000", "1100"],
         display: { 5200: "5200 · Salaries & Wages", 5300: "5300 · Rent & Utilities", 5350: "5350 · Bank Charges", 5150: "5150 · Travel & Business Expenses", 5100: "5100 · Purchases & Expenses",
           2300: "2300 · Statutory Dues (PF/ESI/PT/TDS)", 2100: "2100 · GST Payable", 4300: "4300 · Interest Income", 1050: "1050 · Employee Advances", 2000: "2000 · Accounts Payable", 1100: "1100 · Accounts Receivable" } },
-      { key: "priority", type: "number", default: 100, label: "Priority (lower runs first)" }, { key: "status", type: "select", options: ["active", "inactive"], default: "active" }],
+      { key: "priority", type: "number", default: 100, label: "Priority (lower runs first)" }],
+    statuses: ["active", "inactive"],
+    actions: [{ name: "toggle", label: "Turn off", when: (r) => r.status === "active" }, { name: "toggle", label: "Turn on", primary: true, when: (r) => r.status === "inactive" }],
   },
 });
 

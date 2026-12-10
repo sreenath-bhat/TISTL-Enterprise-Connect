@@ -17,7 +17,8 @@ export default function SsoSettings() {
   const [form, setForm] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { api.get("/sso").then((r) => setForm({ ...r.data, domains: (r.data.domains || []).join(", ") })).catch((e) => setError(errMsg(e))); }, [api]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { api.get("/sso").then((r) => setForm({ ...r.data, domains: (r.data.domains || []).join(", ") })).catch((e) => setError(errMsg(e))); }, []);
   if (error) return <ErrorNote text={error} />;
   if (!form) return <Loading />;
   const set = (k) => (e) => setForm((s) => ({ ...s, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value }));

@@ -222,7 +222,12 @@ async def auto_match(member):
             continue
         text = f"{line.get('description', '')} {line.get('reference', '')}".lower()
         rule = next((r for r in rules if r["contains"].lower() in text and (r.get("direction", "any") == "any" or (r["direction"] == "in") == (line["amount"] > 0))), None)
-        if rule and await _book(line, rule["account_code"], f"rule: {rule['name']}", member, rule_id=rule["id"]):
+        try:
+            booked = bool(rule) and await _book(line, rule["account_code"], f"rule: {rule['name']}", member, rule_id=rule["id"])
+        except HTTPException as exc:
+            log.info("rule %s skipped line %s: %s", rule["name"], line["id"], exc.detail)
+            continue
+        if booked:
             await db.bank_rules.update_one({"id": rule["id"]}, {"$inc": {"hits": 1}, "$set": {"last_hit": now()}})
             ruled += 1
     return {"auto_matched": n, "rule_booked": ruled}
@@ -379,7 +384,11 @@ async def cron_sla(request: Request, tasks: BackgroundTasks, authorization: str 
     return {"ok": True}
 
 
-ACTIONS.update({("bills", "post"): bill_post_matched, ("bills", "post_override"): bill_post_matched, ("bills", "check_match"): bill_check_match,
+async def rule_toggle(d, b, m):
+    return await save("bank_rules", d, m, "toggle", {"status": "inactive" if d["status"] == "active" else "active"})
+
+
+ACTIONS.update({("bank_rules", "toggle"): rule_toggle, ("bills", "post"): bill_post_matched, ("bills", "post_override"): bill_post_matched, ("bills", "check_match"): bill_check_match,
                 ("credit_notes", "submit"): cn_submit, ("credit_notes", "post"): cn_post,
                 ("project_milestones", "complete"): ms_complete, ("project_milestones", "invoice"): ms_invoice})
 

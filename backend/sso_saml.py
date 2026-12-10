@@ -36,7 +36,10 @@ def normalize_cert(raw: str) -> str:
     body = re.sub(r"-----(BEGIN|END) CERTIFICATE-----|\s", "", raw or "")
     if len(body) < 200 or not re.fullmatch(r"[A-Za-z0-9+/=]+", body):
         raise ValueError("bad certificate")
-    base64.b64decode(body)
+    from cryptography import x509
+    c = x509.load_der_x509_certificate(base64.b64decode(body))
+    if c.not_valid_after_utc < datetime.now(timezone.utc):
+        raise ValueError("certificate expired")
     return "-----BEGIN CERTIFICATE-----\n" + "\n".join(body[i:i + 64] for i in range(0, len(body), 64)) + "\n-----END CERTIFICATE-----\n"
 
 

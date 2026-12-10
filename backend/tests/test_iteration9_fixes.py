@@ -69,7 +69,8 @@ def pending(cl, rid):
 def claim(cl, amount=12000):
     f = upload(cl)
     e = create(cl, "expense_claims", {"kind": "claim", "category": "travel", "amount": amount, "date": D(0), "purpose": "TEST_trip", "file_id": f})
-    assert act(cl, "expense_claims", e["id"], "submit").status_code == 200
+    a = "submit_explained" if e.get("fraud_flags") else "submit"  # Iteration 11 duplicate check
+    assert act(cl, "expense_claims", e["id"], a, {"explanation": "TEST distinct trip"}).status_code == 200
     return e
 
 

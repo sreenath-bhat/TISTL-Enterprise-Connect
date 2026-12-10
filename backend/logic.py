@@ -199,6 +199,8 @@ async def insert(entity: str, data: dict, member: dict, status: str = None) -> d
     for f in e.get("required", []):
         if doc.get(f) in (None, "", []):
             fail(422, f"{f.replace('_', ' ').capitalize()} is required")
+    if not status and entity in {"bank_rules", "approval_rules"} and data.get("status") in {"active", "inactive"}:
+        status = data["status"]
     doc.update(id=new_id(), tenant_id=tenant(), status=status or e.get("status", "active"), version=1, created_at=now(),
                created_by=member["user_id"], created_by_name=member.get("name", ""))
     if entity == "timesheets" and not doc.get("user_id"):

@@ -3,6 +3,7 @@ from calendar import monthrange
 from datetime import date, timedelta
 
 from fastapi import APIRouter, Depends
+from pymongo.errors import DuplicateKeyError
 
 import emailer
 from core import ROLES, audit, current_member, db, get_org, now, r2, set_tenant, tenant, today
@@ -45,7 +46,7 @@ ENTITIES["compliance_items"] = dict(module="work", required=["code", "period", "
 
 def _periods(code: str, start: date, end: date):
     freq = OBLIGATIONS[code][2]
-    d = date(start.year, start.month, 1) - timedelta(days=400)
+    d = date(start.year, start.month, 1) - timedelta(days=800)
     d = date(d.year, d.month, 1)
     while d <= end:
         ok = freq == "monthly" or (freq == "quarterly" and d.month in {1, 4, 7, 10}) or (freq == "yearly" and d.month == 4)
@@ -78,6 +79,7 @@ async def _estimate(code: str, period_start: date):
 async def ensure_calendar(horizon_days: int = 120):
     org = await get_org()
     off = set(org.get("compliance_disabled") or [])
+    await db.compliance_items.create_index([("tenant_id", 1), ("code", 1), ("period", 1)], unique=True)
     start, end, made = date.today() - timedelta(days=45), date.today() + timedelta(days=horizon_days), 0
     for code, (law, title, freq, owner, _) in OBLIGATIONS.items():
         if code in off:
@@ -85,9 +87,12 @@ async def ensure_calendar(horizon_days: int = 120):
         for ps, label, due in _periods(code, start, end):
             if await db.compliance_items.find_one({"tenant_id": tenant(), "code": code, "period": label}, {"_id": 1}):
                 continue
-            await insert("compliance_items", {"code": code, "law": law, "title": f"{title} — {label}", "frequency": freq, "owner_role": owner, "period": label,
-                                              "period_start": ps.isoformat(), "due_date": due.isoformat(), "estimated_amount": await _estimate(code, ps)},
-                         {"user_id": "system", "name": "Compliance calendar", "role": "admin", "email": "", "plan_modules": ["work"]})
+            try:
+                await insert("compliance_items", {"code": code, "law": law, "title": f"{title} — {label}", "frequency": freq, "owner_role": owner, "period": label,
+                                                "period_start": ps.isoformat(), "due_date": due.isoformat(), "estimated_amount": await _estimate(code, ps)},
+                           {"user_id": "system", "name": "Compliance calendar", "role": "admin", "email": "", "plan_modules": ["work"]})
+            except DuplicateKeyError:
+                continue
             made += 1
     for it in await db.compliance_items.find({"tenant_id": tenant(), "status": {"$in": ["pending", "overdue"]}, "period_start": {"$lte": today()},
                                               "code": {"$in": ["PF_ECR", "ESI", "TDS_DEP", "GSTR3B"]}}, {"_id": 0, "id": 1, "code": 1, "period_start": 1, "estimated_amount": 1}).to_list(200):
@@ -118,7 +123,12 @@ async def mark_filed(d, b, m):
     ref = (b.get("reference") or "").strip()
     if not ref:
         fail(422, "Enter the ARN / challan / acknowledgement number")
-    filed_on = b.get("filed_on") or today()
+    try:
+        filed_on = date.fromisoformat(str(b.get("filed_on") or today())[:10]).isoformat()
+    except ValueError:
+        fail(422, "Filed on must be a date")
+    if filed_on > today():
+        fail(422, "Filed on cannot be in the future")
     out = await save("compliance_items", d, m, "file", {"status": "filed", "reference": ref, "filed_on": filed_on, "amount_paid": r2(b.get("amount_paid")),
                                                         "filed_late": filed_on > d["due_date"], "filed_by": m.get("name", "")})
     if d.get("task_id"):
@@ -131,7 +141,7 @@ ACTIONS[("compliance_items", "file")] = mark_filed
 
 async def _owner(role: str):
     for r in (role, "admin"):
-        u = await db.users.find_one({"tenant_id": tenant(), "role": r, "status": {"$ne": "revoked"}}, {"_id": 0})
+        u = await db.users.find_one({"tenant_id": tenant(), "role": r, "status": {"$ne": "revoked"}}, {"_id": 0}, sort=[("created_at", 1)])
         if u:
             return u
     return None

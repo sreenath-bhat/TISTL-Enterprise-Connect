@@ -294,7 +294,7 @@ async def sso_put(body: dict = Body(...), member: dict = Depends(require_role("a
     if member["read_only"]:
         raise HTTPException(403, "Your subscription has expired. The workspace is read-only until the plan is renewed.")
     if body.get("provider") not in SSO_PROVIDERS:
-        fail(422, "Provider must be google, microsoft or okta")
+        fail(422, "Provider must be google, microsoft, okta or saml")
     if body.get("default_role", "member") not in ROLES or body.get("default_role") == "admin":
         fail(422, "Default role must be a non-admin role")
     domains = _domains(body.get("domains"))
@@ -316,7 +316,7 @@ async def sso_put(body: dict = Body(...), member: dict = Depends(require_role("a
             try:
                 cert = normalize_cert(body["idp_cert"])
             except ValueError:
-                fail(422, "Paste the IdP token-signing certificate (Base64 / PEM)")
+                fail(422, "Paste a valid, unexpired IdP token-signing certificate (Base64 / PEM)")
         if body.get("enabled") and (not str(body.get("idp_sso_url", "")).strip().startswith("https://") or not (body.get("idp_entity_id") or "").strip() or not cert):
             fail(422, "Enter the IdP sign-on URL (https://…), IdP entity ID and token-signing certificate")
     elif body["provider"] != "google" and body.get("enabled"):
@@ -332,7 +332,8 @@ async def sso_put(body: dict = Body(...), member: dict = Depends(require_role("a
            "default_role": body.get("default_role", "member"), "issuer_url": (body.get("issuer_url") or "").strip(),
            "client_id": (body.get("client_id") or "").strip(), "client_secret": secret if body["provider"] in {"microsoft", "okta"} else "",
            "idp_sso_url": (body.get("idp_sso_url") or "").strip(), "idp_entity_id": (body.get("idp_entity_id") or "").strip(), "idp_cert": cert,
-           "status": "live" if body["provider"] == "google" or (body["provider"] == "saml" and cert) or (body["provider"] != "saml" and secret) else "setup_pending",
+           "status": "live" if body["provider"] == "google" or (body["provider"] == "saml" and cert and str(body.get("idp_sso_url", "")).startswith("https://")
+                                                               and (body.get("idp_entity_id") or "").strip()) or (body["provider"] != "saml" and secret) else "setup_pending",
            "updated_at": now()}
     await db.organizations.update_one({"tenant_id": tenant()}, {"$set": {"sso": sso}})
     await audit(member, "configure_sso", "organizations", tenant(), f"{sso['provider']} · {', '.join(domains)} · {'on' if sso['enabled'] else 'off'}")

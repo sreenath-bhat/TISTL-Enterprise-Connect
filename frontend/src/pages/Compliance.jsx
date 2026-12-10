@@ -2,7 +2,30 @@ import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { AlertTriangle, CalendarClock, CheckCircle2 } from "lucide-react";
 import { ErrorNote, Loading, PageHeader, Panel, Stat, StatusBadge } from "@/components/common/ui";
-import { useFetch } from "@/lib/api";
+import { errMsg, useApi, useFetch } from "@/lib/api";
+import { toast } from "sonner";
+
+function ObligationSettings({ data, reload }) {
+  const { api } = useApi();
+  const toggle = async (code) => {
+    const off = data.disabled.includes(code) ? data.disabled.filter((c) => c !== code) : [...data.disabled, code];
+    try { await api.put("/compliance/settings", { disabled: off }); toast.success("Compliance obligations updated"); reload(); } catch (e) { toast.error(errMsg(e)); }
+  };
+  return (
+    <details className="rounded-lg border border-slate-200 bg-white p-4 text-sm" data-testid="compliance-settings">
+      <summary className="cursor-pointer font-medium text-slate-800">Which filings apply to your company?</summary>
+      <div className="mt-3 grid gap-2 sm:grid-cols-2">
+        {Object.entries(data.obligations).map(([code, o]) => (
+          <label key={code} className="flex items-center gap-2 text-slate-700">
+            <input type="checkbox" className="h-4 w-4 accent-yellow-600" checked={!data.disabled.includes(code)} onChange={() => toggle(code)} data-testid={`obligation-${code}`} />
+            <span><strong>{o.law}</strong> · {o.title} <span className="text-xs text-slate-400">({o.frequency}, {o.owner_role})</span></span>
+          </label>
+        ))}
+      </div>
+      <p className="mt-2 text-xs text-slate-500">Turning a filing off stops new reminders; items already created stay.</p>
+    </details>
+  );
+}
 import { fdate, inr } from "@/lib/format";
 
 const LAWS = ["All", "GST", "TDS", "PF", "ESI"];
@@ -10,7 +33,7 @@ const LAWS = ["All", "GST", "TDS", "PF", "ESI"];
 function Item({ it }) {
   const tone = it.status === "filed" ? "text-emerald-700" : it.overdue ? "text-red-600" : it.days_left <= 7 ? "text-yellow-700" : "text-slate-500";
   return (
-    <Link to={`/app/compliance_items/${it.id}`} data-testid={`compliance-item-${it.code}-${it.period}`}
+    <Link to={`/app/compliance_items/${it.id}`} data-testid={`compliance-item-${it.code}-${it.period.replace(/\s+/g, "-")}`}
       className="flex items-center gap-3 border-b border-slate-100 px-4 py-3 transition-colors last:border-0 hover:bg-yellow-50/60">
       <span className="w-12 shrink-0 rounded bg-slate-900 py-1 text-center text-[10px] font-bold text-white">{it.law}</span>
       <div className="min-w-0 flex-1">
@@ -22,14 +45,15 @@ function Item({ it }) {
           {it.status === "filed" ? <><CheckCircle2 className="mr-1 inline h-3 w-3" />Filed {fdate(it.filed_on)}</>
             : it.overdue ? <><AlertTriangle className="mr-1 inline h-3 w-3" />{-it.days_left} days overdue</> : `Due ${fdate(it.due_date)} · ${it.days_left} d`}
         </p>
-        <StatusBadge value={it.status} testid={`compliance-status-${it.code}-${it.period}`} />
+        <StatusBadge value={it.status} testid={`compliance-status-${it.code}-${it.period.replace(/\s+/g, "-")}`} />
       </div>
     </Link>
   );
 }
 
 export default function Compliance() {
-  const { data, error } = useFetch("/compliance/calendar");
+  const { data, error, reload } = useFetch("/compliance/calendar");
+  const { me } = useApi();
   const [law, setLaw] = useState("All");
   const months = useMemo(() => {
     const out = {};
@@ -54,6 +78,8 @@ export default function Compliance() {
             className={`rounded-full px-3.5 py-1.5 text-xs font-semibold ${law === l ? "bg-yellow-400 text-slate-900" : "border border-slate-200 bg-white text-slate-600 hover:bg-yellow-50"}`}>{l}</button>
         ))}
       </div>
+      {!months.length && <p className="rounded-lg border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500" data-testid="compliance-empty">No {law === "All" ? "" : law} items in this window.</p>}
+      {me.user.role === "admin" && <ObligationSettings data={data} reload={reload} />}
       {months.map(([m, items]) => (
         <Panel key={m} title={<span className="flex items-center gap-2"><CalendarClock className="h-4 w-4 text-yellow-600" />{new Date(`${m}-01`).toLocaleDateString("en-IN", { month: "long", year: "numeric" })}</span>} testid={`compliance-month-${m}`}>
           {items.map((it) => <Item key={it.id} it={it} />)}

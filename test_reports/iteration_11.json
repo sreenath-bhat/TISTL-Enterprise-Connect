@@ -1,0 +1,70 @@
+{
+  "summary": "Iteration 11: tested Compliance Calendar, Statement (bank) Rules, Receipt Fraud Check and SAML 2.0 SSO, plus a regression run. Backend: 50 new tests. 23 HTTP tests in test_iteration11_features.py: 20 pass, 3 fail. 23 in-process SAML tests: 22 pass, 1 fail. 4 in-process compliance/bank unit tests: 2 pass, 2 fail. All 6 failures are real product bugs. SAML (in-process, with self-signed IdP keys and a mocked Clerk) passes all of: happy path, a signed Response envelope, wrong audience, wrong issuer, wrong signing key, assertion changed after signing, unsigned assertion, InResponseTo mismatch, wrong Recipient, expired, not-yet-valid, replayed RelayState, replayed assertion ID, wrong domain, IdP status not Success, signature-wrapping (an unsigned rogue assertion next to a signed one never provisions the rogue email), encrypted assertion rejected, missing relay. Regression: 193 HTTP tests; 188 passed at first. 5 old tests broke because of new behaviour, not product bugs: the duplicate check now flags identical TEST_trip claims, and the Microsoft issuer must now be a GUID. I updated those tests and they now pass (48/48 in those files). Unit suites iter6/7/9/10 all pass (iter10 is now 19/19, so the multi-tenant issuer fix holds). The iter10 receipt test passes. UI (Playwright): Compliance page (stats, 6 month panels, GST/PF/ESI/TDS filter chips, open item → 'Mark filed / paid' dialog → filed). Bank reconciliation: per-line 'Book to account…' select books the line (toast, moves to Reconciled). 'Make rule' with its two prompts → 'Rule saved and applied' and the line shows 'rule: … → 5300'. The 'Statement rules' link opens the rules list with Lines booked = 1. SSO settings with SAML: SP entity and ACS shown; saving without a certificate gives a 422 toast; saving with one gives Live, the certificate is never shown back and the label says 'saved'. Sign-in 'company SSO' for the SAML domain goes /api/sso/saml/start → 302 to the IdP URL with SAMLRequest. Travel & Expenses: 'Possible duplicate' column, duplicate-claim-warning on the claim page, only 'Submit with explanation' is offered → Pending Approval and the explanation is shown. Inbox loads.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/expenses/scan (modules.scan_receipt) + logic.insert", "issue": "receipt_hash is never saved. insert() drops every PROTECTED key, and 'receipt_hash' (also 'scan_confidence') is in PROTECTED, so the scanned claim has no receipt_hash. The 'Same receipt image as …' check (duplicate_check on receipt_hash) can never fire. Re-uploading the same photo as a new file is only caught when merchant, amount and date also match. Confirmed: stored receipt_hash = None after a real scan. Fix: set receipt_hash and scan_confidence after insert with a direct update (or pass them through a trusted path), and run duplicate_check with the hash. Better still, look up the hash BEFORE the AI call and return 409 or flag without spending a Claude call.", "priority": "HIGH"},
+      {"endpoint": "compliance._periods (GET /api/compliance/calendar, compliance_daily)", "issue": "GSTR-9 is never generated. _periods only looks back 400 days, but GSTR-9 for FY2025-26 is due 31 Dec 2026, about 640 days after its April 2025 period start. Today (10 Dec 2026) the item due in 21 days is missing from the calendar, and no task or email will be sent. Form 16 works only by chance (about 440 days, but its window opens late enough). Fix: look back at least 2 years, e.g. timedelta(days=800), or derive yearly periods from the due year.", "priority": "HIGH"},
+      {"endpoint": "lifecycle.auto_match / POST /api/bank/import, /api/bank/auto-match", "issue": "If a rule matches a line dated inside a locked period, post_journal raises 422 'Books are locked…'. The whole auto_match stops: lines after it are not processed, and bank import returns 422 even though its lines were already inserted. Fix: wrap _book in auto_match with try/except HTTPException, skip that line (count it as rule_skipped) and carry on.", "priority": "MEDIUM"}
+    ],
+    "minor": [
+      {"endpoint": "POST /api/v1/bank_rules", "issue": "'status' is in PROTECTED, so creating a rule with status 'inactive' is silently saved as active. That rule then books statement lines straight away. The Statement Rules form offers an active/inactive select on create. Only PATCH honours status (status_editable)."},
+      {"endpoint": "PUT /api/sso (sso_saml.normalize_cert)", "issue": "The certificate is only checked to be valid base64 of 200+ characters. Random base64 is accepted, status becomes 'Live', and every login then fails with verification_failed. Fix: parse it with cryptography x509.load_pem_x509_certificate / load_der_x509_certificate (and optionally warn if it has expired)."},
+      {"endpoint": "PUT /api/sso", "issue": "The error text 'Provider must be google, microsoft or okta' does not mention saml. Status is 'live' for saml as soon as a certificate is stored, even when SSO is disabled or the IdP URL is missing."},
+      {"endpoint": "compliance.ensure_calendar", "issue": "Items are generated lazily with find_one-then-insert and there is no unique index on (tenant_id, code, period). Two GET /compliance/calendar calls at the same moment (two tabs, or cron plus a page load) can create duplicate items. Add a unique index or use an upsert."},
+      {"endpoint": "compliance._owner", "issue": "Picks an arbitrary active user of the role (find_one with no sort, and no plan or seat check). Consider a configurable compliance owner."},
+      {"endpoint": "compliance mark_filed", "issue": "filed_on is not validated; any string is accepted, and filed_late is a plain string comparison."},
+      {"endpoint": "POST /api/cron/daily-ops", "issue": "Side effect for testing: the iter8 and iter9 regression tests call the real daily-ops cron with the secret. It now also runs compliance_daily for every org: this run created 10 real high-priority compliance tasks in tistl-demo and emailed the owners (the +clerk_test example.com addresses). This is normal cron behaviour, but be aware those suites now change demo data."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "SsoSettings", "issue": "GET /api/sso fires twice on load (useEffect depends on [api]). In one run the late second response overwrote the form while the user was editing: the provider snapped back from SAML to Google, so the IdP inputs disappeared. Load once (empty deps or a ref guard), or don't overwrite a form the user has already changed.", "selector": "[data-testid='sso-provider-select']", "priority": "MEDIUM"},
+      {"component": "RecordDetail (expense claim)", "issue": "The 'Edit' button is still shown on a claim in Pending Approval (editable is only draft or rejected).", "selector": "Edit button on /app/expense_claims/:id", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Compliance item 'Mark filed / paid' dialog", "issues": ["'Filed On' uses the browser's native date input instead of the shadcn Calendar or DatePicker"]},
+      {"screen": "Bank reconciliation table", "issues": ["Negative amounts wrap: '-' and '₹4,321.00' end up on two lines in the Amount column (add whitespace-nowrap)"]},
+      {"screen": "Compliance calendar", "issues": ["No UI for PUT /compliance/settings (turning obligations off)", "No empty state when a law filter has no items", "Item data-testids contain spaces (e.g. compliance-item-TDS_24Q-Q2 FY2026-27)"]},
+      {"screen": "Expense claim form", "issues": ["There are no merchant or GSTIN fields on manual claims, so the duplicate check relies on the text before ':' in purpose"]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iteration11_features.py",
+    "/app/backend/tests/test_iteration11_saml_unit.py",
+    "/app/backend/tests/test_iteration11_compliance_unit.py",
+    "/app/test_reports/pytest/iter11_features.xml",
+    "/app/test_reports/pytest/iter11_saml_unit.xml",
+    "/app/test_reports/pytest/iter11_compliance_unit.xml",
+    "/app/test_reports/pytest/iter11_regression.xml"
+  ],
+  "action_items": [
+    "HIGH: Save receipt_hash (and scan_confidence) on scanned claims. They are dropped by insert() because they are PROTECTED. Check the hash before calling the AI so a re-uploaded photo is caught cheaply.",
+    "HIGH: Fix compliance._periods so it looks back far enough. GSTR-9 (due 31 Dec 2026) is currently missing from the calendar and the cron.",
+    "MEDIUM: In auto_match, catch HTTPException from _book for lines in a locked period and skip them instead of aborting the import or auto-match.",
+    "MEDIUM: Respect status=inactive when a bank rule is created.",
+    "MEDIUM: In SsoSettings, stop the double GET overwriting the form while the user edits.",
+    "LOW: Check that the SAML certificate really is X.509 (cryptography). Update the provider error message. Add a unique index on compliance_items (tenant_id, code, period).",
+    "LOW: Use the shadcn date picker in the Mark filed dialog. Add nowrap to negative amounts in the bank table. Hide Edit on pending claims."
+  ],
+  "critical_code_review_comments": [
+    "sso_saml.verify_response correctly reads only the element returned by signxml (signed_xml), so signature wrapping is mitigated; a test confirms this. The replay record is written before the domain check, which is fine.",
+    "saml_acs uses app_url(request) (APP_PUBLIC_URL or the forwarded host) for audience and Recipient. If APP_PUBLIC_URL is not set in production, a Host or X-Forwarded-Host mismatch will reject valid logins. Prefer a fixed APP_PUBLIC_URL.",
+    "duplicate_check also compares against other people's drafts (status != rejected). A flag is not cleared when the matching earlier claim is later rejected (no recompute).",
+    "exp_submit 409 text is good; the frontend hides 'submit' when flags exist, so the generic conflict dialog is never shown for this case.",
+    "_book sets the line to 'booking' and only resets it on an exception from post_journal. A crash between the two updates leaves the line stuck in 'booking'."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iteration11_features.py (new)",
+    "/app/backend/tests/test_iteration11_saml_unit.py (new — replaces manual_saml_e2e.py, in-process with sso_oidc._clerk monkeypatched; no real Clerk user created)",
+    "/app/backend/tests/test_iteration11_compliance_unit.py (new)",
+    "/app/backend/tests/test_iteration8_workspace_modules.py (obsolete expectations updated: claims submitted with explanation when flagged; disabled Microsoft config needs a GUID issuer)",
+    "/app/backend/tests/test_iteration9_fixes.py (claim helper submits with explanation when flagged)"
+  ],
+  "success_rate": {"backend": "88% of the 50 new tests (44/50); all 6 failures are real bugs. Regression 193/193 after updating the obsolete tests.", "frontend": "~92% (all flows work; SSO form reset race seen once)"},
+  "seed_data_creation": "None kept. Cleaned up: my TEST_it11/TEST_ui11 bank rules, lines and journals, claims, approvals and files. E1 leftovers removed: the 'TEST_ salaries' rule, EXP-00086 and EXP-00087 with their approval, and the TDS_26Q item (filed with TEST_ARN123), reset to overdue. The TEST_SALARY bank line and its journal were already gone. The GSTR-3B 2026-10 item I filed in the UI is reset to overdue and its compliance task reopened (todo). Demo org sso unset (was empty before), compliance_disabled = []. Not mine, left as is: EXP-00059, a member draft (Saravana Bhavan ₹378 on 05 Dec, no TEST_ prefix), and 10 real compliance tasks created by the daily-ops cron during the iter8/iter9 regression run.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Tokens: python3 /app/scripts/clerk_tokens.py --ticket (tickets are single use; regenerate for each browser session). Run each in-process unit file on its own with -n 0 (they use separate event loops; running two in one process breaks motor): test_iteration11_saml_unit.py, test_iteration11_compliance_unit.py (compliance_daily is scoped to a TEST tenant through a db proxy on compliance.db.organizations; emailer.send_email is mocked). HTTP: pytest tests/test_iteration11_features.py -n 0 (2 real Claude scans, about 10 s). Expected failures until fixed: test_gstr9_generated, test_periods_gstr9_far_due, test_create_inactive_rule_respected, test_same_file_twice_and_same_image_new_upload (receipt_hash), test_auto_match_rule_in_locked_period_does_not_abort, test_normalize_cert_rejects_random_base64_not_x509. Routes: /app/compliance, /app/finance/bank, /app/bank_rules, /app/admin/sso, /app/expense_claims. auto_match processes ALL unmatched lines in the tenant, so give test rules a unique 'contains' token. The iter8/iter9 cron tests now create real compliance tasks.",
+  "test_credentials": "From /app/memory/test_credentials.md (Clerk +clerk_test users, all roles), worked as documented."
+}

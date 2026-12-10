@@ -78,7 +78,7 @@ function GenericDetail({ entity, rec, reload }) {
   const cfg = RESOURCES[entity];
   const { api, me } = useApi();
   const [edit, setEdit] = useState(false);
-  const locked = ["converted", "posted", "won", "lost"].includes(rec.status) || rec.stage?.startsWith("closed");
+  const locked = ["converted", "posted", "won", "lost"].includes(rec.status) || rec.stage?.startsWith("closed") || (cfg.editable && !cfg.editable.includes(rec.status));
   return (
     <>
       <PageHeader eyebrow={`${cfg.singular}${rec.number ? ` · ${rec.number}` : ""}`} title={rec.name || rec.title || rec.subject || rec.memo || rec.number || rec.sku}>

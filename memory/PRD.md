@@ -72,3 +72,10 @@
 - sso_oidc.py: Microsoft Entra / Okta OIDC (PKCE, state TTL, JWKS verify iss/aud/nonce, single-tenant Microsoft issuer required, tid check, sso_subject binding), Clerk sign-in token → /sso-ticket. Client secret stored per tenant, never returned.
 - Tests: iteration_10 + fixes; iteration10 suites pass (run with -n 0).
 - Backlog: remaining Phase 3 modules (compliance calendar, field service, facilities…), G12 integration management, SAML, shadcn date picker, Stripe (skipped).
+
+## 2026-12-10 (late) — Compliance calendar, statement rules, duplicate-claim check, SAML
+- compliance.py: Indian statutory calendar (GSTR-1/3B, TDS deposit, PF ECR, ESI, 24Q/26Q, Form 16, GSTR-9), estimates from payroll & GST ledger, unique index, owner tasks + email 7 days before (daily-ops cron), overdue marking, mark filed w/ ARN; admin can switch obligations off. Page /app/compliance.
+- Statement rules (bank_rules): contains text + direction → ledger account; applied after payment matching on import/auto-match; locked-period lines skipped; on/off toggle; manual "Book to account" and "Make rule" on bank rec.
+- Duplicate-claim check: amount ±2%, date ±3d, merchant similarity/GSTIN; same receipt image blocked (sha256) before AI; flagged claims need explanation to submit; approver sees it.
+- SAML 2.0 (ADFS etc.): sso_saml.py (SP metadata, AuthnRequest redirect, signed-assertion verification via signxml, audience/issuer/time/InResponseTo/replay checks; encrypted assertions unsupported). Shared finish_login with OIDC.
+- Tests: iteration_11 + fixes (iteration11 suites pass with -n 0). Note: daily-ops cron tests create real compliance tasks in demo.

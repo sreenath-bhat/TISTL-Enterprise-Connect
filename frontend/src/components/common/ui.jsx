@@ -21,7 +21,7 @@ export function Cell({ col, row }) {
   if (col.render) return col.render(row);
   const v = row[col.key];
   switch (col.type) {
-    case "inr": return <span className="font-num">{inr(v)}</span>;
+    case "inr": return <span className="whitespace-nowrap font-num">{inr(v)}</span>;
     case "num": return <span className="font-num">{num(v)}</span>;
     case "pct": return <span className="font-num">{v === undefined || v === null ? "—" : `${v}%`}</span>;
     case "date": return <span className="whitespace-nowrap">{fdate(v)}</span>;
