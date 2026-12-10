@@ -35,7 +35,7 @@ async def prepare_lifecycle(entity, doc, member, creating):
                    gst_rate=r2(rate * 100), tax_amount=r2(doc["taxable_amount"] * rate))
         doc["total"] = r2(doc["taxable_amount"] + doc["tax_amount"])
         prior = sum(c["total"] for c in await db.credit_notes.find({"tenant_id": tenant(), "invoice_id": inv["id"], "id": {"$ne": doc.get("id")},
-                                                                    "status": {"$ne": "rejected"}}, {"_id": 0, "total": 1}).to_list(200))
+                                                                    "status": {"$nin": ["rejected", "draft"]}}, {"_id": 0, "total": 1}).to_list(200))
         if doc["taxable_amount"] <= 0 or r2(prior + doc["total"]) > inv["total"] + 0.01:
             fail(422, f"Credit cannot exceed the invoice value (₹{inv['total'] - prior:,.2f} left to credit)")
     if entity == "bank_lines":
@@ -145,6 +145,8 @@ def _parse_amount(row):
 
 @router.post("/bank/import")
 async def bank_import(body: dict = Body(...), member: dict = Depends(require_role("admin", "finance"))):
+    if member["read_only"]:
+        raise HTTPException(403, "Your subscription has expired. The workspace is read-only until the plan is renewed.")
     text = str(body.get("csv") or "")
     if not text.strip() or len(text) > 2_000_000:
         fail(422, "Paste or upload a CSV statement (max 2 MB)")
@@ -188,6 +190,8 @@ async def _match(line, pay, member, how):
 
 @router.post("/bank/auto-match")
 async def auto_match_route(member: dict = Depends(require_role("admin", "finance"))):
+    if member["read_only"]:
+        raise HTTPException(403, "Your subscription has expired. The workspace is read-only until the plan is renewed.")
     return await auto_match(member)
 
 
@@ -231,8 +235,12 @@ async def book_line(lid: str, body: dict = Body(...), member: dict = Depends(req
     if not claimed:
         fail(409, "Line already handled")
     a = abs(line["amount"])
-    j = await post_journal(line["date"], f"Bank {kind.replace('_', ' ')}: {line['description']}", [(acct, a, 0), ("1010", 0, a)] if kind == "bank_charges"
-                           else [("1010", a, 0), (acct, 0, a)], line.get("reference", ""), "bank", member)
+    try:
+        j = await post_journal(line["date"], f"Bank {kind.replace('_', ' ')}: {line['description']}", [(acct, a, 0), ("1010", 0, a)] if kind == "bank_charges"
+                               else [("1010", a, 0), (acct, 0, a)], line.get("reference", ""), "bank", member)
+    except Exception:
+        await db.bank_lines.update_one({"id": lid}, {"$set": {"status": "unmatched"}})
+        raise
     await db.bank_lines.update_one({"id": lid}, {"$set": {"status": "matched", "match_type": kind, "journal_id": j["id"], "matched_at": now()}})
     return await get_doc("bank_lines", lid)
 
@@ -333,7 +341,7 @@ async def cron_sla(request: Request, tasks: BackgroundTasks, authorization: str 
     return {"ok": True}
 
 
-ACTIONS.update({("bills", "post"): bill_post_matched, ("bills", "check_match"): bill_check_match,
+ACTIONS.update({("bills", "post"): bill_post_matched, ("bills", "post_override"): bill_post_matched, ("bills", "check_match"): bill_check_match,
                 ("credit_notes", "submit"): cn_submit, ("credit_notes", "post"): cn_post,
                 ("project_milestones", "complete"): ms_complete, ("project_milestones", "invoice"): ms_invoice})
 

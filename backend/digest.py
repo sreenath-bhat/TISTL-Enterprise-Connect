@@ -26,28 +26,35 @@ def _digest_html(name: str, org: str, items: list, base: str) -> str:
 
 
 async def run_digest(run_id: str, base: str):
-    from workspace import build_inbox
     sent = 0
     for u in await db.users.find({**IN_ENV, "status": {"$ne": "revoked"}, "digest_opt_out": {"$ne": True}, "tenant_id": {"$nin": [None, ""]},
                                   "email": {"$regex": "@"}}, {"_id": 0}).to_list(10000):
-        key = f"digest:{today()}:{u['user_id']}"
-        if await db.reminders.find_one({"_id": key, "status": "sent"}):
-            continue
-        set_tenant(u["tenant_id"])
-        org = await get_org()
-        if org.get("status") == "suspended":
-            continue
-        member = {**u, "plan_modules": [*(org.get("subscription") or {}).get("modules", []), "work"]}
-        items = [i for i in (await build_inbox(member))["items"] if i["overdue"] or i["kind"] == "approval"]
-        if not items:
-            continue
-        ok = await emailer.send_email(to=u["email"], subject=f"{org['name']}: {len(items)} item{'s' if len(items) != 1 else ''} waiting on you",
-                                      html=_digest_html(u.get("name", ""), org["name"], items, base))
-        await db.reminders.update_one({"_id": key}, {"$set": {"tenant_id": u["tenant_id"], "kind": "digest", "run_id": run_id, "at": now(),
-                                                              "items": len(items), "status": "sent" if ok else "failed"}}, upsert=True)
-        sent += bool(ok)
+        try:
+            sent += await _digest_one(u, run_id, base)
+        except Exception as exc:
+            log.exception("digest failed for %s: %s", u.get("user_id"), exc)
     await db.cron_runs.update_one({"_id": run_id}, {"$set": {"result": {"sent": sent}}})
     log.info("inbox digest %s: %s emails", run_id, sent)
+
+
+async def _digest_one(u, run_id, base) -> int:
+    from workspace import build_inbox
+    key = f"digest:{today()}:{u['user_id']}"
+    if await db.reminders.find_one({"_id": key, "status": "sent"}):
+        return 0
+    set_tenant(u["tenant_id"])
+    org = await get_org()
+    if org.get("status") == "suspended" or not u.get("role"):
+        return 0
+    member = {**u, "plan_modules": [*(org.get("subscription") or {}).get("modules", []), "work"]}
+    items = [i for i in (await build_inbox(member))["items"] if i["overdue"] or i["kind"] == "approval"]
+    if not items:
+        return 0
+    ok = await emailer.send_email(to=u["email"], subject=f"{org['name']}: {len(items)} item{'s' if len(items) != 1 else ''} waiting on you",
+                                  html=_digest_html(u.get("name", ""), org["name"], items, base))
+    await db.reminders.update_one({"_id": key}, {"$set": {"tenant_id": u["tenant_id"], "kind": "digest", "run_id": run_id, "at": now(),
+                                                          "items": len(items), "status": "sent" if ok else "failed"}}, upsert=True)
+    return int(bool(ok))
 
 
 @router.post("/cron/inbox-digest")

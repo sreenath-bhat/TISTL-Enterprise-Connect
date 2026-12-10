@@ -8,7 +8,9 @@ from urllib.parse import urlencode
 
 import httpx
 import jwt
-from fastapi import APIRouter, HTTPException
+from datetime import datetime, timedelta, timezone
+from starlette.concurrency import run_in_threadpool
+from fastapi import APIRouter
 from fastapi.responses import RedirectResponse
 from starlette.requests import Request
 
@@ -56,8 +58,9 @@ async def oidc_start(request: Request, email: str):
         return _fail(base, "provider_unreachable")
     state, nonce, verifier = secrets.token_urlsafe(24), secrets.token_urlsafe(24), secrets.token_urlsafe(48)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    await db.sso_states.create_index("exp_at", expireAfterSeconds=0)
     await db.sso_states.insert_one({"_id": state, "tenant_id": org["tenant_id"], "nonce": nonce, "verifier": verifier, "email": email.lower(),
-                                    "exp": time.time() + 600})
+                                    "exp": time.time() + 600, "exp_at": datetime.now(timezone.utc) + timedelta(minutes=10)})
     q = {"client_id": sso["client_id"], "response_type": "code", "scope": "openid email profile", "redirect_uri": f"{base}/api/sso/oidc/callback",
          "state": state, "nonce": nonce, "code_challenge": challenge, "code_challenge_method": "S256", "login_hint": email}
     return RedirectResponse(f"{conf['authorization_endpoint']}?{urlencode(q)}", 302)
@@ -80,7 +83,7 @@ async def _verify_id_token(token: str, conf: dict, sso: dict, nonce: str) -> dic
     expected = conf["issuer"]
     if "{tenantid}" in expected:
         expected = expected.replace("{tenantid}", claims.get("tid", ""))
-    if iss != expected:
+    if iss != expected or "{tenantid}" in conf["issuer"] and claims.get("tid", "").lower() not in sso["issuer_url"].lower():
         raise ValueError("issuer mismatch")
     if claims.get("nonce") != nonce:
         raise ValueError("nonce mismatch")
@@ -114,8 +117,8 @@ async def oidc_callback(request: Request, state: str = "", code: str = "", error
         return _fail(base, "domain_mismatch")
     name = claims.get("name") or email.split("@")[0]
     try:
-        found = _clerk("GET", "/users", params={"email_address": email})
-        cu = found[0] if found else _clerk("POST", "/users", json={"email_address": [email], "skip_password_requirement": True,
+        found = await run_in_threadpool(_clerk, "GET", "/users", params={"email_address": email})
+        cu = found[0] if found else await run_in_threadpool(_clerk, "POST", "/users", json={"email_address": [email], "skip_password_requirement": True,
                                                                     "first_name": name.split(" ")[0][:50], "last_name": " ".join(name.split(" ")[1:])[:50]})
     except Exception as exc:
         log.warning("Clerk user lookup failed: %s", exc)
@@ -126,6 +129,10 @@ async def oidc_callback(request: Request, state: str = "", code: str = "", error
         return _fail(base, "other_organisation")
     if existing and existing.get("status") == "revoked":
         return _fail(base, "revoked")
+    subject = f"{sso['provider']}:{claims.get('tid', '')}:{claims.get('oid') or claims['sub']}"
+    if existing and existing.get("sso_subject") and existing["sso_subject"] != subject:
+        return _fail(base, "verification_failed")
+    await db.users.update_one({"user_id": uid, "sso_subject": {"$exists": False}}, {"$set": {"sso_subject": subject}})
     if not existing or not existing.get("tenant_id"):
         if not sso.get("auto_provision") and not await db.invites.find_one({"email": email, "tenant_id": org["tenant_id"], "status": "pending"}):
             return _fail(base, "not_invited")
@@ -138,7 +145,7 @@ async def oidc_callback(request: Request, state: str = "", code: str = "", error
         await db.users.update_one({"user_id": uid}, {"$set": {"tenant_id": org["tenant_id"], "role": role if role in ROLES else "member", "email": email, "name": name,
                                                               "env": ENV, "is_super": False}, "$setOnInsert": {"status": "active", "created_at": now()}}, upsert=True)
     try:
-        ticket = _clerk("POST", "/sign_in_tokens", json={"user_id": uid, "expires_in_seconds": 120})["token"]
+        ticket = (await run_in_threadpool(_clerk, "POST", "/sign_in_tokens", json={"user_id": uid, "expires_in_seconds": 120}))["token"]
     except Exception as exc:
         log.warning("Clerk sign-in token failed: %s", exc)
         return _fail(base, "account_error")

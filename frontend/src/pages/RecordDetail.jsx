@@ -58,7 +58,8 @@ function FieldGrid({ rec }) {
         <div key={k}>
           <dt className="text-xs font-medium uppercase tracking-wider text-slate-400">{label(k)}</dt>
           <dd className="mt-1 text-sm text-slate-800" data-testid={`field-${k}`}>
-            {/amount|value|total|budget|price|cost|balance|debit|credit/.test(k) && typeof v === "number" ? <span className="font-num">{inr(v)}</span>
+            {/amount|value|total|budget|price|cost|balance|debit|credit|applied|refund|limit|adjusted|ctc/.test(k) && typeof v === "number" ? <span className="font-num">{inr(v)}</span>
+              : /_rate$|_pct$/.test(k) && typeof v === "number" ? `${v}%` : k === "scan_confidence" ? `${Math.round(v * 100)}%`
               : typeof v === "boolean" ? (v ? "Yes" : "No") : /_at$/.test(k) ? fdatetime(v) : /^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? fdate(v) : String(v)}
           </dd>
         </div>
@@ -88,6 +89,11 @@ function GenericDetail({ entity, rec, reload }) {
           <Button variant="outline" size="sm" onClick={() => setEdit(true)} data-testid="edit-record-button"><Pencil className="mr-1.5 h-4 w-4" />Edit</Button>
         )}
       </PageHeader>
+      {entity === "expense_claims" && rec.scanned && rec.status === "draft" && (
+        <div className="rounded-lg border border-yellow-300 bg-yellow-50 p-4 text-sm text-yellow-900" data-testid="scanned-claim-hint">
+          These details were read from your receipt photo{rec.scan_confidence ? ` (${Math.round(rec.scan_confidence * 100)}% confident)` : ""}. Check the amount, date and category — use Edit to correct anything — then submit for approval.
+        </div>
+      )}
       <Panel title="Details"><FieldGrid rec={rec} /></Panel>
       {Array.isArray(rec.lines) && rec.lines.length > 0 && (
         <Panel title="Lines">

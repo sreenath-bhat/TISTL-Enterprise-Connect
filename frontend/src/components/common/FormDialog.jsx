@@ -7,7 +7,8 @@ import { label } from "@/lib/format";
 
 export const inputCls = "w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm outline-none transition-colors focus:border-yellow-500 focus:ring-2 focus:ring-yellow-100";
 
-export function RefSelect({ entity, value, onChange, testid, required, display = (o) => o.name || o.title || o.number }) {
+const plain = (o) => o.name || o.title || o.number;
+export function RefSelect({ entity, value, onChange, testid, required, display = plain, filter }) {
   const { api } = useApi();
   const [opts, setOpts] = useState([]);
   useEffect(() => {
@@ -16,7 +17,7 @@ export function RefSelect({ entity, value, onChange, testid, required, display =
   return (
     <select data-testid={testid} className={inputCls} value={value || ""} required={required} onChange={(e) => onChange(e.target.value || null)}>
       <option value="">Select…</option>
-      {opts.map((o) => <option key={o.id} value={o.id}>{display(o)}</option>)}
+      {opts.filter((o) => !filter || filter(o) || o.id === value).map((o) => <option key={o.id} value={o.id}>{display(o)}</option>)}
     </select>
   );
 }
@@ -68,7 +69,7 @@ export function Field({ f, value, onChange, prefix, recordId }) {
       </select>
     );
   else if (f.type === "refs") input = <MultiRef testid={id} entity={f.entity} value={value} onChange={onChange} exclude={recordId} />;
-  else if (f.type === "ref") input = <RefSelect testid={id} entity={f.entity} value={value} onChange={onChange} required={f.required} />;
+  else if (f.type === "ref") input = <RefSelect testid={id} entity={f.entity} value={value} onChange={onChange} required={f.required} filter={f.filter} display={f.display || plain} />;
   else if (f.type === "textarea")
     input = <textarea data-testid={id} rows={4} className={inputCls} value={value ?? ""} required={f.required} onChange={(e) => onChange(e.target.value)} />;
   else

@@ -117,8 +117,12 @@ class TestSso:
         assert requests.post(f"{BASE}/public/sso/discover", json={"email": "bad"}).status_code == 422
 
     def test_microsoft_pending(self, c):
+        # Iteration 10: enabling microsoft/okta now requires https issuer + client id + secret (422); saving it disabled without secret is setup_pending
         r = c["admin"].s.put(BASE + "/sso", json={"enabled": True, "provider": "microsoft", "domains": [self.dom], "issuer_url": "https://login.microsoftonline.com/x"})
+        assert r.status_code == 422
+        r = c["admin"].s.put(BASE + "/sso", json={"enabled": False, "provider": "microsoft", "domains": [self.dom], "issuer_url": "https://login.microsoftonline.com/x"})
         assert r.status_code == 200 and r.json()["status"] == "setup_pending"
+        MDB.organizations.update_one({"tenant_id": "tistl-demo"}, {"$set": {"sso.enabled": True}})
         assert requests.post(f"{BASE}/public/sso/discover", json={"email": f"a@{self.dom}"}).json()["status"] == "setup_pending"
 
     def test_domain_clash(self, c):

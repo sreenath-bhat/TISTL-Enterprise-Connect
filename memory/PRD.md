@@ -64,3 +64,11 @@
 - SSO: login page "Sign in with company SSO" (discover by email domain). Google Workspace live via managed Clerk Google + JIT provisioning by domain. Microsoft/Okta config stored but NOT live (status setup_pending; needs own IdP integration). Public domains blocked; tenant admins may only claim own email domain.
 - Tests: iteration_8 & 9 (≈99% backend). Backend pytest uses xdist → occasional cross-test flakiness (billing unit, search dashboard pass alone).
 - Backlog: Phase 2 (3-way match, bank reconciliation, credit notes, project billing, SLA escalation), G12 integrations mgmt, remaining Phase 3 modules (compliance calendar, field service, facilities, etc.), shadcn date picker, Stripe (skipped by user).
+
+## 2026-12-10 (later) — Phase 2 lifecycles, digest, receipt scanning, Microsoft/Okta OIDC
+- lifecycle.py: 3-way match on bill post (qty vs received-unbilled, rate tolerance org.match_tolerance_pct=2%), finance override (action post_override + reason); credit notes (CN, GST at invoice rate, cap, approval > ₹50k or rule, journal, invoice balance/credited/refund_due); bank reconciliation (/app/finance/bank: CSV import w/ dedupe, auto-match ±5 days, manual match, book charges/interest); project milestones (invoice → draft INV) + /api/projects/{id}/financials (ProjectMoney panel); SLA escalation cron (*/15) levels 1/2 + priority bump.
+- digest.py: weekday 08:00 IST inbox digest (overdue + approvals), per-user opt-out (Inbox toggle, PUT /api/me/digest), idempotent per day.
+- Receipt scanning: POST /api/expenses/scan (Claude claude-sonnet-5-5 via Emergent key) → draft claim, duplicate-receipt 409, review hint on claim page.
+- sso_oidc.py: Microsoft Entra / Okta OIDC (PKCE, state TTL, JWKS verify iss/aud/nonce, single-tenant Microsoft issuer required, tid check, sso_subject binding), Clerk sign-in token → /sso-ticket. Client secret stored per tenant, never returned.
+- Tests: iteration_10 + fixes; iteration10 suites pass (run with -n 0).
+- Backlog: remaining Phase 3 modules (compliance calendar, field service, facilities…), G12 integration management, SAML, shadcn date picker, Stripe (skipped).

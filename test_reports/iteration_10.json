@@ -1,0 +1,114 @@
+{
+  "summary": "Iteration 10 \u2014 Phase-2 lifecycles + digest + receipt scan + Microsoft/Okta OIDC. Backend: 40 new tests (HTTP: 3-way match, credit notes, bank rec, milestones/financials, SSO settings/start/discover, digest toggle, cron auth+idempotency; in-process: OIDC callback with RSA key + mocked discovery/JWKS/token/Clerk, SLA runner, digest runner with mocked email; real AI receipt scan) \u2014 40/40 functional tests pass + 1 security test that FAILS (confirms the multi-tenant issuer bug). Regression: 174 HTTP tests -> 171 pass + 1 obsolete test updated (iter8 test_microsoft_pending now expects 422) ; 2 failures are managed email 429 rate limit (environmental). Unit suites iter6/7/9 pass separately. UI (Playwright): bill match banner + override post, bank import/find-match/book buttons, credit note create->submit->post, milestone complete->raise invoice, project financials panels, task drag to Review (persists), SSO settings Microsoft (redirect URI, password secret, 422 w/o secret, Live), sign-in SSO -> real redirect to login.microsoftonline.com with PKCE, sso_error message, inbox Escalated badge + digest toggle persistence, tickets Escalated column, receipt scan -> draft claim EXP with \u20b9378/food/05 Dec 2026/Saravana Bhavan. All features work as specified. One HIGH security issue found in OIDC (multi-tenant issuer).",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "GET /api/sso/oidc/callback (sso_oidc._verify_id_token)",
+        "issue": "SECURITY: if the admin pastes a multi-tenant Microsoft issuer (https://login.microsoftonline.com/common|organizations/v2.0 \u2014 accepted by PUT /api/sso, and redirect to IdP works), discovery returns issuer with '{tenantid}' and the code substitutes the token's own tid, so an id_token from ANY Entra tenant is accepted. The email/preferred_username/upn claim (attacker-controlled in their own tenant) is then used to look up the Clerk user by email and mint a sign-in token -> takeover of existing accounts on that domain (classic 'nOAuth'). Fix: reject non-GUID tenants (common/organizations/consumers) in sso_put for microsoft, or store expected tid and require claims.tid == configured tid; prefer a verified email (xms_edov / email_verified) and bind sub/oid to the user.",
+        "priority": "HIGH"
+      }
+    ],
+    "minor": [
+      {
+        "endpoint": "sso_oidc._clerk",
+        "issue": "Synchronous httpx.request (timeout 20s, up to 3 calls) inside async callback blocks the event loop; use httpx.AsyncClient or run_in_threadpool."
+      },
+      {
+        "endpoint": "db.sso_states",
+        "issue": "No TTL index; unauthenticated /api/sso/oidc/start inserts a state doc per hit for any configured domain and abandoned states are never purged (only deleted when consumed). Add TTL index on an 'exp_at' Date field."
+      },
+      {
+        "endpoint": "digest.run_digest",
+        "issue": "No per-user try/except: any exception (e.g. build_inbox KeyError on a user doc without 'role', org missing 'name') aborts the whole run for all remaining users and cron_runs.result is never written. Wrap each user in try/except + log."
+      },
+      {
+        "endpoint": "POST /api/bank/lines/{id}/book",
+        "issue": "If post_journal raises (e.g. books locked for that date), line stays in status 'booking' forever (no revert like credit notes/milestones do)."
+      },
+      {
+        "endpoint": "POST /api/bank/import, /api/bank/auto-match",
+        "issue": "No read_only (expired subscription) check, unlike match/book. Dedupe has no unique index on dedupe_key, so two concurrent imports can duplicate lines; also two genuine identical lines (same day/amount/desc, no reference) are silently skipped."
+      },
+      {
+        "endpoint": "modules.read_receipt",
+        "issue": "fail(413, 'too large') raised inside _jpeg is caught by the broad 'except Exception' and turned into 422 'Upload a photo\u2026'. Also no duplicate-receipt detection: the same photo can be scanned repeatedly into multiple claims."
+      },
+      {
+        "endpoint": "lifecycle.prepare_lifecycle credit_notes",
+        "issue": "Cumulative cap counts DRAFT credit notes, so a forgotten draft blocks further credits until rejected (there is no delete). Consider counting only submitted/approved/posted or allow cancelling drafts."
+      },
+      {
+        "endpoint": "lifecycle.match_bill",
+        "issue": "Previously-billed qty only counts other bills whose line item_id AND description both equal the PO line; if a posted bill's description was edited, its qty is not counted (could under-detect over-billing)."
+      }
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {
+        "screen": "Bill detail \u203a Post to ledger dialog",
+        "issues": [
+          "Override-reason dialog's confirm button is labelled 'Save' (should be 'Post'); the dialog appears for every bill incl. bills without a PO, and the previous 'posting is final' warning is gone."
+        ]
+      },
+      {
+        "screen": "Credit note / Expense claim detail",
+        "issues": [
+          "Raw numbers not formatted: 'Applied to invoice 590', 'Refund due 0', 'Policy limit 2000', 'Scan confidence 0.93', GST rate '18' \u2014 format as \u20b9/%. No link to the credit-note journal."
+        ]
+      },
+      {
+        "screen": "Credit note form",
+        "issues": [
+          "Invoice picker lists every invoice incl. drafts (which fail with 409) and shows only the number \u2014 filter to posted/partially_paid/paid and show customer + balance."
+        ]
+      },
+      {
+        "screen": "Scanned expense claim",
+        "issues": [
+          "After scan the user lands on the claim with no hint/toast that AI-filled values must be reviewed before submitting (choice was 'Fill in, employee confirms')."
+        ]
+      }
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iteration10_lifecycle.py",
+    "/app/backend/tests/test_iteration10_unit.py",
+    "/app/backend/tests/test_iteration10_receipt.py",
+    "/app/backend/tests/ui_setup_iter10.py",
+    "/app/test_reports/pytest/pytest_it10_new.xml",
+    "/app/test_reports/pytest/pytest_results_it10.xml"
+  ],
+  "action_items": [
+    "HIGH: OIDC Microsoft multi-tenant issuer accepts tokens from any Entra tenant -> account takeover via email claim. Reject common/organizations/consumers issuers (or pin tid) and bind identity by sub/oid.",
+    "Make sso_oidc._clerk async (or threadpool) to avoid blocking the event loop.",
+    "Add TTL index for sso_states; unique index on bank_lines (tenant_id, dedupe_key).",
+    "Per-user try/except in run_digest; revert bank line status when booking journal fails; read_only check on bank import/auto-match.",
+    "Don't swallow 413 in read_receipt; consider duplicate receipt detection.",
+    "UX: 'Post' label on bill override dialog, filter credit-note invoice picker, format \u20b9 fields on CN/claim detail, show 'review AI values' hint after scan."
+  ],
+  "critical_code_review_comments": [
+    "sso_oidc: {tenantid} substitution + email-based Clerk lookup = nOAuth risk (see critical).",
+    "run_sla scans tickets of all envs/tenants without IN_ENV filter (fine in prod, but preview/prod share-DB would cross-escalate).",
+    "Credit-note posting debits revenue 4100 for project invoices and 4000 otherwise \u2014 consistent with invoice_post. Refund_due leaves AR (1100) negative with no refund workflow yet.",
+    "lifecycle.py 340 lines / sso_oidc.py 147 \u2014 sizes OK."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iteration10_lifecycle.py (new)",
+    "/app/backend/tests/test_iteration10_unit.py (new)",
+    "/app/backend/tests/test_iteration10_receipt.py (new)",
+    "/app/backend/tests/ui_setup_iter10.py (new)",
+    "/app/backend/tests/test_iteration8_workspace_modules.py (test_microsoft_pending updated to new 422 rule)"
+  ],
+  "success_rate": {
+    "backend": "40/41 new tests pass; the 1 failure is TestOidcMultiTenantIssuer::test_foreign_tenant_rejected (confirms the HIGH security bug, should pass once fixed). Regression 171/173 excluding env 429 email failures",
+    "frontend": "100% of tested flows"
+  },
+  "seed_data_creation": "None kept. All TEST_ records created (POs, bills, invoices, payments, credit notes, journals, bank lines, milestones, tickets, tasks, expense claims, files, TEST org/users in unit tests, fake-date digest reminders) deleted by id. Demo org SSO reset to empty. Also deleted E1's draft INV-00086 + TEST_ milestone. NOT deleted: E1's CN-00001 (posted; INV-00007 credited 1120 + journal) \u2014 deleting it would unbalance INV-00007; E1 should reverse it properly if needed. Note: GST document numbers now have gaps (e.g. CN-00002..00023, BILL/INV/PO numbers) because test records were hard-deleted.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: python3 /app/scripts/clerk_tokens.py --ticket; then pytest tests/test_iteration10_lifecycle.py tests/test_iteration10_unit.py tests/test_iteration10_receipt.py -n 0 (sequential; receipt test makes a real Claude call ~5s). Unit file mocks IdP: patch sso_oidc._discovery, _jwks dict, httpx.AsyncClient, _clerk. SLA/digest runner tests are in-process and scoped (db proxy for tickets, fake date '2099-01-01' for digest keys, emailer.send_email mocked) \u2014 never hit the real /api/cron/* endpoints with the secret (would email real users / escalate seeded tickets); HTTP tests only check 401 and duplicate x-webhook-id. UI login: /sign-in?__clerk_ticket=<ticket> (tickets single-use: regenerate per browser session). Iter6 email tests fail on managed email 429 (environmental).",
+  "rca of the issue": "OIDC: _verify_id_token replaces '{tenantid}' in the discovered issuer with claims['tid'] taken from the (signature-valid) token itself; with a multi-tenant issuer every Entra tenant's tokens are signed by the same Microsoft JWKS, so iss/aud/sig checks pass for any tenant. Repro CONFIRMED by tests/test_iteration10_unit.py::TestOidcMultiTenantIssuer (in-process): set org issuer_url to .../organizations/v2.0, mock discovery issuer 'https://login.microsoftonline.com/{tenantid}/v2.0', send token with tid=attacker, iss=.../attacker/v2.0, email=victim@domain -> redirect to /sso-ticket#ticket for victim's Clerk user. Mitigation: pin tenant GUID in settings and compare claims.tid."
+}

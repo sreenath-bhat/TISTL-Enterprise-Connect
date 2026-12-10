@@ -28,8 +28,9 @@ const ACTIONS = {
     { name: "bill", label: "Create vendor bill", when: (r) => ["received", "partially_received"].includes(r.status) && r.lines.some((l) => (l.received_qty || 0) > (l.billed_qty || 0)) }],
   invoices: [{ name: "post", label: "Post to ledger", primary: true, when: (r) => r.status === "draft", confirm: "Posting is final: the invoice becomes immutable and a journal is created." }],
   bills: [{ name: "check_match", label: "Check 3-way match", when: (r) => r.status === "draft" && r.purchase_order_id },
-    { name: "post", label: "Post to ledger", primary: true, when: (r) => r.status === "draft",
-      fields: [{ key: "override_reason", label: "Override reason (finance only — needed only if the 3-way match fails)" }] }],
+    { name: "post", label: "Post to ledger", primary: true, when: (r) => r.status === "draft" && r.match?.status !== "exception", confirm: "Posting is final and creates an Accounts Payable journal. Bills from a PO are checked against the PO and goods receipt first." },
+    { name: "post_override", label: "Post with override", danger: true, roles: ["admin", "finance"], when: (r) => r.status === "draft" && r.match?.status === "exception",
+      prompt: { key: "override_reason", label: "Why is it OK to post despite the match exception?" } }],
 };
 
 function PaymentButton({ entity, rec, reload }) {

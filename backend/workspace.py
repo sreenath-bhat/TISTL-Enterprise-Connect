@@ -307,6 +307,9 @@ async def sso_put(body: dict = Body(...), member: dict = Depends(require_role("a
     if body["provider"] != "google" and body.get("enabled"):
         if not (body.get("issuer_url") or "").strip().startswith("https://") or not (body.get("client_id") or "").strip() or not secret:
             fail(422, "Enter the issuer URL (https://…), client ID and client secret from your identity provider")
+    if body["provider"] == "microsoft" and (body.get("issuer_url") or "").strip() and not re.fullmatch(
+            r"https://login\.microsoftonline\.com/[0-9a-fA-F-]{36}/v2\.0/?", body["issuer_url"].strip()):
+        fail(422, "Use your own tenant's issuer: https://login.microsoftonline.com/<directory (tenant) ID>/v2.0 — 'common' or 'organizations' is not allowed")
     clash = await db.organizations.find_one({"tenant_id": {"$ne": tenant()}, "sso.enabled": True, "sso.domains": {"$in": domains}}, {"_id": 0, "name": 1})
     if clash and domains:
         fail(409, "One of these domains is already claimed by another organisation")
