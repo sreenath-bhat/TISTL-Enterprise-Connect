@@ -192,6 +192,8 @@ async def exp_submit(d, b, m):
 async def exp_settle(d, b, m):
     if m["role"] not in {"admin", "finance"}:
         fail(403, "Only finance can settle claims")
+    if d.get("employee_user_id") == m["user_id"]:
+        fail(403, "You cannot settle your own claim")
     if d["status"] != "approved":
         fail(409, "Only approved claims can be settled")
     claimed = await db.expense_claims.find_one_and_update({"id": d["id"], "status": "approved"}, {"$set": {"status": "settling"}})
@@ -304,6 +306,7 @@ async def contract_terminate(d, b, m):
 async def contract_reminders() -> int:
     n, td = 0, date.today()
     for c in await db.contracts.find({"status": "active"}, {"_id": 0}).to_list(5000):
+      try:
         set_tenant(c["tenant_id"])
         end = date.fromisoformat(c["end_date"])
         sysm = {"user_id": c["created_by"], "name": "System", "role": "admin", "email": "", "plan_modules": ["work"]}
@@ -311,11 +314,15 @@ async def contract_reminders() -> int:
             await db.contracts.update_one({"id": c["id"], "status": "active"}, {"$set": {"status": "expired"}})
             await audit(sysm, "expire", "contracts", c["id"], c["number"])
         elif end - timedelta(days=c.get("notice_days", 30)) <= td and not c.get("renewal_task_id"):
+            owner = await db.users.find_one({"user_id": c["created_by"], "tenant_id": c["tenant_id"], "status": {"$ne": "revoked"}}, {"_id": 0, "user_id": 1})
             t = await insert("tasks", {"title": f"Renewal due: {c['number']} {c['title']}", "due_date": (end - timedelta(days=1)).isoformat(),
-                                       "assignee_id": c["created_by"], "priority": "high", "team": "contracts",
+                                       "assignee_id": (owner or {}).get("user_id") or "", "priority": "high", "team": "contracts",
                                        "description": f"Contract with {c['party_name']} ends {c['end_date']}. Renew or let it lapse."}, sysm)
             await db.contracts.update_one({"id": c["id"]}, {"$set": {"renewal_task_id": t["id"]}})
             n += 1
+      except Exception as exc:
+        import logging
+        logging.getLogger(__name__).exception("renewal reminder failed for %s: %s", c.get("number"), exc)
     return n
 
 

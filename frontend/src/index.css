@@ -8,6 +8,7 @@
         --brand-50: 254 252 232; --brand-100: 254 249 195; --brand-200: 254 240 138; --brand-300: 253 224 71; --brand-400: 250 204 21;
         --brand-500: 234 179 8; --brand-600: 202 138 4; --brand-700: 161 98 7; --brand-800: 133 77 14; --brand-900: 113 63 18;
         --sidebar: 11 18 32;
+        --brand-fg: 15 23 42;
         --background: 210 40% 98%;
         --foreground: 222 47% 11%;
         --card: 0 0% 100%;
@@ -57,3 +58,6 @@
 }
 
 [data-debug-wrapper="true"] { display: contents !important; }
+
+[class*="bg-yellow-300"].text-slate-900, [class*="bg-yellow-400"].text-slate-900, [class*="bg-yellow-500"].text-slate-900,
+[class*="bg-yellow-400"] .text-slate-900 { color: rgb(var(--brand-fg)); }

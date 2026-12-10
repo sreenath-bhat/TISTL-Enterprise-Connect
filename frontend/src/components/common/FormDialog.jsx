@@ -25,11 +25,23 @@ export function MultiRef({ entity, value, onChange, testid }) {
   const { api } = useApi();
   const [opts, setOpts] = useState([]);
   useEffect(() => { api.get(`/v1/${entity}?limit=500`).then((r) => setOpts(r.data.items)).catch(() => setOpts([])); }, [api, entity]);
+  const [q, setQ] = useState("");
+  const sel = value || [];
+  const shown = opts.filter((o) => sel.includes(o.id) || `${o.number || ""} ${o.title || o.name}`.toLowerCase().includes(q.toLowerCase())).slice(0, 30);
   return (
-    <select multiple data-testid={testid} className={`${inputCls} h-28`} value={value || []}
-      onChange={(e) => onChange([...e.target.selectedOptions].map((o) => o.value))}>
-      {opts.map((o) => <option key={o.id} value={o.id}>{o.number ? `${o.number} · ` : ""}{o.title || o.name}</option>)}
-    </select>
+    <div className="rounded-md border border-slate-200" data-testid={testid}>
+      <input className="w-full border-b border-slate-100 px-3 py-2 text-sm outline-none" placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} data-testid={`${testid}-search`} />
+      <div className="max-h-36 overflow-y-auto p-1">
+        {shown.map((o) => (
+          <label key={o.id} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-sm hover:bg-yellow-50">
+            <input type="checkbox" className="h-3.5 w-3.5 accent-yellow-600" checked={sel.includes(o.id)} data-testid={`${testid}-opt-${o.number || o.id}`}
+              onChange={(e) => onChange(e.target.checked ? [...sel, o.id] : sel.filter((x) => x !== o.id))} />
+            <span className="truncate">{o.number ? `${o.number} · ` : ""}{o.title || o.name}</span>
+          </label>
+        ))}
+        {!shown.length && <p className="px-2 py-1 text-xs text-slate-400">No matches</p>}
+      </div>
+    </div>
   );
 }
 
@@ -65,11 +77,12 @@ export function Field({ f, value, onChange, prefix }) {
         required={f.required} pattern={f.pattern} title={f.pattern ? "Format: 29ABCDE1234F1Z5" : undefined}
         onChange={(e) => onChange(f.type === "number" ? (e.target.value === "" ? "" : Number(e.target.value)) : e.target.value)} />
     );
+  const Wrap = f.type === "refs" ? "div" : "label";
   return (
-    <label className={`block space-y-1.5 ${f.type === "textarea" ? "sm:col-span-2" : ""}`}>
+    <Wrap className={`block space-y-1.5 ${f.type === "textarea" || f.type === "refs" ? "sm:col-span-2" : ""}`}>
       <span className="text-xs font-medium text-slate-600">{f.label || label(f.key)}{f.required && <span className="text-yellow-600"> *</span>}</span>
       {input}
-    </label>
+    </Wrap>
   );
 }
 

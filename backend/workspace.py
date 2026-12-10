@@ -18,10 +18,12 @@ ADMIN_FIN = {"admin", "finance"}
 APPROVABLE = {"quotes", "purchase_orders", "expense_claims", "job_requisitions", "contracts"}
 RECURRENCE = {"none": None, "daily": 1, "weekly": 7, "monthly": 30}
 SSO_PROVIDERS = {"google", "microsoft", "okta"}
+PUBLIC_DOMAINS = {"gmail.com", "googlemail.com", "yahoo.com", "yahoo.co.in", "outlook.com", "hotmail.com", "live.com", "msn.com", "icloud.com", "me.com",
+                  "aol.com", "proton.me", "protonmail.com", "rediffmail.com", "zoho.com", "zohomail.in", "gmx.com", "yandex.com", "mail.com"}
 
 ENTITIES.update({
     "library_documents": dict(module="work", prefix="DOC", required=["title", "category", "file_id"], search=["title", "category", "number"],
-                              roles=(ALL, {"admin", "hr"}), status="draft", reader_filter={"status": "approved"}),
+                              roles=(ALL, {"admin", "hr"}), status="draft", reader_filter={"status": {"$ne": "archived"}, "published.file_id": {"$exists": True}}),
     "cost_centres": dict(module="work", required=["code", "name"], search=["code", "name"], roles=(ALL, ADMIN_FIN), unique=["code", "name"], status="active"),
     "locations": dict(module="work", required=["code", "name"], search=["code", "name", "city"], roles=(ALL, {"admin"}), unique=["code", "name"], status="active"),
     "units": dict(module="work", required=["code", "name"], search=["code", "name"], roles=(ALL, {"admin", "operations"}), unique=["code"], status="active"),
@@ -42,7 +44,8 @@ async def _user(uid: str) -> dict:
 
 async def prepare_work(entity, doc, member, creating):
     if entity == "tasks":
-        if doc.get("assignee_id"):
+        prev = (await db.tasks.find_one({"id": doc["id"], "tenant_id": tenant()}, {"_id": 0, "assignee_id": 1}) or {}) if doc.get("id") and not creating else {}
+        if doc.get("assignee_id") and doc["assignee_id"] != prev.get("assignee_id"):
             u = await _user(doc["assignee_id"])
             doc.update(assignee_name=u.get("name", ""), assignee_email=u.get("email", ""))
         elif creating:
@@ -150,7 +153,8 @@ async def task_comment(d, b, m):
 async def doc_approve(d, b, m):
     if d["status"] != "draft":
         fail(409, "Only draft versions can be approved")
-    return await save("library_documents", d, m, "approve", {"status": "approved", "approved_by": m.get("name", ""), "approved_at": now()})
+    pub = {"doc_version": d.get("doc_version", 1), "file_id": d["file_id"], "filename": d.get("filename", ""), "approved_by": m.get("name", ""), "approved_at": now()}
+    return await save("library_documents", d, m, "approve", {"status": "approved", "approved_by": m.get("name", ""), "approved_at": pub["approved_at"], "published": pub})
 
 
 async def doc_new_version(d, b, m):
@@ -160,7 +164,7 @@ async def doc_new_version(d, b, m):
     return await save("library_documents", d, m, "new_version", {
         "versions": [*d.get("versions", []), prev], "doc_version": d.get("doc_version", 1) + 1,
         "file_id": b["file_id"], "filename": b.get("filename", ""), "change_note": b.get("change_note", ""), "status": "draft", "ack_count": 0,
-        "approved_by": None, "approved_at": None})
+        "approved_by": None, "approved_at": None})  # published version stays visible until this draft is approved
 
 
 async def doc_archive(d, b, m):
@@ -174,8 +178,8 @@ ACTIONS.update({("tasks", "start"): task_start, ("tasks", "complete"): task_comp
 
 @router.post("/documents/{did}/acknowledge")
 async def acknowledge(did: str, member: dict = Depends(current_member)):
-    d = await get_doc("library_documents", did, {"status": "approved"})
-    ver = d.get("doc_version", 1)
+    d = await get_doc("library_documents", did, {"status": {"$ne": "archived"}, "published.file_id": {"$exists": True}})
+    ver = d["published"]["doc_version"]
     key = f"{did}:{ver}:{member['user_id']}"
     try:
         await db.doc_acks.insert_one({"_id": key, "tenant_id": tenant(), "document_id": did, "version": ver, "user_id": member["user_id"],
@@ -189,8 +193,8 @@ async def acknowledge(did: str, member: dict = Depends(current_member)):
 
 @router.get("/documents/{did}/acknowledgements")
 async def acknowledgements(did: str, member: dict = Depends(current_member)):
-    d = await get_doc("library_documents", did)
-    ver = d.get("doc_version", 1)
+    d = await get_doc("library_documents", did, {} if member["role"] in {"admin", "hr"} else {"published.file_id": {"$exists": True}, "status": {"$ne": "archived"}})
+    ver = (d.get("published") or {}).get("doc_version", 0)
     mine = await db.doc_acks.find_one({"_id": f"{did}:{ver}:{member['user_id']}"}, {"_id": 0})
     rows = await db.doc_acks.find({"tenant_id": tenant(), "document_id": did, "version": ver}, {"_id": 0}).to_list(2000) if member["role"] in {"admin", "hr"} else []
     return {"version": ver, "acknowledged": bool(mine), "items": rows}
@@ -226,9 +230,10 @@ async def inbox(member: dict = Depends(current_member)):
         for x in await db.tickets.find({"tenant_id": t, "status": {"$in": ["open", "pending"]}, "$or": [{"assignee_id": uid}, {"assignee_id": {"$in": [None, ""]}}]},
                                        {"_id": 0}).limit(50).to_list(50):
             add("ticket", f"{x['number']} {x['subject']}", f"/app/tickets/{x['id']}", (x.get("resolution_due") or "")[:10], x["priority"])
-    for x in await db.library_documents.find({"tenant_id": t, "status": "approved", "requires_ack": True}, {"_id": 0}).to_list(200):
-        if not await db.doc_acks.find_one({"_id": f"{x['id']}:{x.get('doc_version', 1)}:{uid}"}):
-            add("acknowledgement", f"Read & acknowledge: {x['title']}", f"/app/library_documents/{x['id']}", x.get("ack_due"), f"v{x.get('doc_version', 1)}")
+    for x in await db.library_documents.find({"tenant_id": t, "status": {"$ne": "archived"}, "published.file_id": {"$exists": True}, "requires_ack": True}, {"_id": 0}).to_list(200):
+        v = x["published"]["doc_version"]
+        if not await db.doc_acks.find_one({"_id": f"{x['id']}:{v}:{uid}"}):
+            add("acknowledgement", f"Read & acknowledge: {x['title']}", f"/app/library_documents/{x['id']}", x.get("ack_due"), f"v{v}")
     out.sort(key=lambda i: (not i["urgent"], not i["overdue"], i["due"] or "9999"))
     return {"items": out, "counts": {k: sum(1 for i in out if i["kind"] == k) for k in {i["kind"] for i in out}}, "overdue": sum(i["overdue"] for i in out)}
 
@@ -266,6 +271,11 @@ async def sso_put(body: dict = Body(...), member: dict = Depends(require_role("a
     if body.get("default_role", "member") not in ROLES or body.get("default_role") == "admin":
         fail(422, "Default role must be a non-admin role")
     domains = _domains(body.get("domains"))
+    if set(domains) & PUBLIC_DOMAINS:
+        fail(422, "Public email domains like gmail.com cannot be used for company SSO")
+    own = (member.get("email") or "").lower().rsplit("@", 1)[-1]
+    if not member.get("is_super") and any(d != own and not d.endswith("." + own) for d in domains):
+        fail(403, f"You can only claim your own company domain ({own}). Ask the platform administrator to add other domains.")
     if body.get("enabled") and not domains:
         fail(422, "Add at least one company email domain")
     clash = await db.organizations.find_one({"tenant_id": {"$ne": tenant()}, "sso.enabled": True, "sso.domains": {"$in": domains}}, {"_id": 0, "name": 1})
@@ -309,7 +319,7 @@ async def sso_provision(uid: str, verified: set, cu: dict):
 async def run_daily(run_id: str):
     n = {"approvals": 0, "tasks": 0, "contracts": 0}
     stamp = now()
-    for a in await db.approvals.find({"status": "pending", "escalated": False, "escalate_at": {"$lte": stamp}}, {"_id": 0}).to_list(5000):
+    for a in await db.approvals.find({"status": "pending", "escalated": False, "escalate_at": {"$lte": stamp}, "approver_role": {"$ne": "admin"}}, {"_id": 0}).to_list(5000):
         set_tenant(a["tenant_id"])
         await db.approvals.update_one({"id": a["id"], "status": "pending"}, {"$set": {"escalated": True, "approver_role": "admin", "escalated_from": a["approver_role"]},
                                                                            "$push": {"steps": {"decision": "escalated", "role": a["approver_role"], "at": stamp}}})
@@ -321,7 +331,11 @@ async def run_daily(run_id: str):
         await audit({"user_id": "system", "name": "System"}, "task_escalated", "tasks", t["id"], "overdue")
         n["tasks"] += 1
     from modules import contract_reminders
-    n["contracts"] = await contract_reminders()
+    try:
+        n["contracts"] = await contract_reminders()
+    except Exception as exc:
+        log.exception("contract reminders failed: %s", exc)
+        n["contracts_error"] = str(exc)
     await db.cron_runs.update_one({"_id": run_id}, {"$set": {"result": n}})
     log.info("daily ops %s: %s", run_id, n)
 

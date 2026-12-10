@@ -87,10 +87,11 @@ export function DocumentPanel({ rec, reload }) {
   };
   return (
     <div className="grid gap-6 lg:grid-cols-2">
-      <Panel title={`Acknowledgement · version ${rec.doc_version || 1}`} testid="doc-ack-panel">
+      <Panel title={rec.published ? `Acknowledgement · published v${rec.published.doc_version}` : "Acknowledgement"} testid="doc-ack-panel">
         <div className="space-y-3 p-4 text-sm">
           {error && <p className="text-red-600">{error}</p>}
-          {rec.status !== "approved" ? <p className="text-slate-500">Acknowledgements open once this version is approved.</p>
+          {rec.published && <button className="font-medium text-yellow-700 hover:underline" onClick={() => openFile(api, rec.published.file_id)} data-testid="doc-open-published">Open published version (v{rec.published.doc_version})</button>}
+          {!rec.published ? <p className="text-slate-500">Acknowledgements open once the document is approved.</p>
             : data?.acknowledged ? <p className="flex items-center gap-1.5 font-medium text-emerald-700" data-testid="doc-acknowledged"><CheckCircle2 className="h-4 w-4" />You acknowledged this version.</p>
             : <Button onClick={ack} className="bg-yellow-400 text-slate-900 hover:bg-yellow-300" data-testid="doc-acknowledge-button">I have read and understood this document</Button>}
           {manager && data?.items && (
@@ -103,9 +104,10 @@ export function DocumentPanel({ rec, reload }) {
       </Panel>
       <Panel title="Versions" testid="doc-versions-panel">
         <ul className="divide-y divide-slate-100 text-sm">
-          <li className="flex items-center justify-between px-4 py-2"><span className="font-semibold">v{rec.doc_version || 1} (current) · {rec.status}</span>
+          {manager ? <li className="flex items-center justify-between px-4 py-2"><span className="font-semibold">v{rec.doc_version || 1} (latest) · {rec.status}</span>
             <button className="text-yellow-700 hover:underline" onClick={() => openFile(api, rec.file_id)} data-testid="doc-open-current">Open</button></li>
-          {[...(rec.versions || [])].reverse().map((v) => (
+            : <li className="px-4 py-2 text-slate-600">Published v{rec.published?.doc_version} · approved by {rec.published?.approved_by}{rec.status === "draft" && " · a newer version is under review"}</li>}
+          {manager && [...(rec.versions || [])].reverse().map((v) => (
             <li key={v.doc_version} className="flex items-center justify-between px-4 py-2 text-slate-600"><span>v{v.doc_version} · {v.status}{v.approved_by ? ` · approved by ${v.approved_by}` : ""}</span>
               {manager && <button className="text-yellow-700 hover:underline" onClick={() => openFile(api, v.file_id)} data-testid={`doc-open-v${v.doc_version}`}>Open</button>}</li>
           ))}

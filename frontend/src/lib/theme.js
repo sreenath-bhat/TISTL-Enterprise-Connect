@@ -1,5 +1,5 @@
 const MIX = { 50: 0.92, 100: 0.8, 200: 0.6, 300: 0.35, 400: 0, 500: -0.12, 600: -0.3, 700: -0.45, 800: -0.58, 900: -0.68 };
-const VARS = [...Object.keys(MIX).map((k) => `--brand-${k}`), "--sidebar", "--primary", "--ring"];
+const VARS = [...Object.keys(MIX).map((k) => `--brand-${k}`), "--sidebar", "--primary", "--ring", "--brand-fg"];
 export const HEX = /^#[0-9a-fA-F]{6}$/;
 
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
@@ -22,6 +22,8 @@ export function applyTheme({ primary, sidebar } = {}) {
     Object.entries(MIX).forEach(([k, t]) => root.setProperty(`--brand-${k}`, mix(base, t).join(" ")));
     root.setProperty("--primary", hsl(base));
     root.setProperty("--ring", hsl(base));
+    const lum = (0.2126 * base[0] + 0.7152 * base[1] + 0.0722 * base[2]) / 255;
+    root.setProperty("--brand-fg", lum > 0.55 ? "15 23 42" : "255 255 255");
   }
   if (HEX.test(sidebar || "")) root.setProperty("--sidebar", rgb(sidebar).join(" "));
 }

@@ -136,7 +136,7 @@ export const RESOURCES = {
     fields: [{ key: "title", required: true }, ref("assignee_id", "users", "Assignee"), ref("project_id", "projects", "Project (optional)"),
       { key: "priority", type: "select", options: ["low", "medium", "high"] }, { key: "due_date", type: "date" },
       { key: "recurrence", type: "select", options: ["none", "daily", "weekly", "monthly"] }, { key: "team" }, ref("parent_id", "tasks", "Parent task (subtask of)"),
-      { key: "depends_on", type: "refs", entity: "tasks", label: "Depends on (Ctrl/⌘ to pick several)" }, { key: "description", type: "textarea" }],
+      { key: "depends_on", type: "refs", entity: "tasks", label: "Depends on" }, { key: "description", type: "textarea" }],
     statuses: ["todo", "in_progress", "blocked", "done"],
     actions: [{ name: "start", label: "Start", when: (r) => r.status === "todo" || r.status === "blocked" },
       { name: "complete", label: "Mark done", primary: true, when: (r) => r.status !== "done" }],

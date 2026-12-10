@@ -83,7 +83,7 @@ function GenericDetail({ entity, rec, reload }) {
       <PageHeader eyebrow={`${cfg.singular}${rec.number ? ` · ${rec.number}` : ""}`} title={rec.name || rec.title || rec.subject || rec.memo || rec.number || rec.sku}>
         <StatusBadge value={rec.stage || rec.status} testid="record-status" />
         <ActionBar entity={entity} record={rec} actions={cfg.actions} onDone={reload} />
-        {rec.file_id && <Button variant="outline" size="sm" onClick={() => openFile(api, rec.file_id)} data-testid="download-file-button"><FileDown className="mr-1.5 h-4 w-4" />Open {rec.filename || "file"}</Button>}
+        {rec.file_id && cfg.panel !== "document" && <Button variant="outline" size="sm" onClick={() => openFile(api, rec.file_id)} data-testid="download-file-button"><FileDown className="mr-1.5 h-4 w-4" />Open {rec.filename || "file"}</Button>}
         {me.permissions[entity]?.write && cfg.fields && !locked && (["admin", "hr"].includes(me.user.role) || cfg.module !== "hr" || entity === "leave_requests" || entity === "appraisals") && (
           <Button variant="outline" size="sm" onClick={() => setEdit(true)} data-testid="edit-record-button"><Pencil className="mr-1.5 h-4 w-4" />Edit</Button>
         )}

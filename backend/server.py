@@ -216,6 +216,8 @@ async def decide(aid: str, decision: str, body: Decision, member: dict = Depends
         raise HTTPException(409, "Already decided")
     if decision == "reject" and not body.comment.strip():
         raise HTTPException(422, "A comment is required when rejecting")
+    if decision == "approve" and any(st.get("by_id") == member["user_id"] and st.get("decision") == "approve" for st in ap.get("steps") or []):
+        raise HTTPException(409, "You already approved an earlier level; a different approver must decide this level")
     step = {"level": ap.get("level", 0) + 1, "role": ap["approver_role"], "decision": decision, "by": member.get("name", ""), "by_id": member["user_id"],
             "on_behalf": ap["approver_role"] != member["role"] and member["role"] != "admin", "comment": body.comment, "at": now()}
     levels = ap.get("levels") or [ap["approver_role"]]
@@ -227,7 +229,7 @@ async def decide(aid: str, decision: str, body: Decision, member: dict = Depends
             raise HTTPException(409, "Already decided")
         await audit(member, "approval_step", ap["entity"], ap["record_id"], f"level {nxt} of {len(levels)} approved; next: {levels[nxt]}")
         return {"ok": True, "next_level": levels[nxt]}
-    res = await db.approvals.update_one({"id": aid, "status": "pending"}, {"$set": {
+    res = await db.approvals.update_one({"id": aid, "status": "pending", "level": ap.get("level", 0)}, {"$set": {
         "status": "approved" if decision == "approve" else "rejected", "decided_by": member.get("name", ""), "decided_by_id": member["user_id"],
         "decided_at": now(), "comment": body.comment}, "$push": {"steps": step}})
     if res.modified_count == 0:
@@ -235,7 +237,7 @@ async def decide(aid: str, decision: str, body: Decision, member: dict = Depends
     try:
         await apply_decision(ap, decision, member)
     except HTTPException:
-        await db.approvals.update_one({"id": aid}, {"$set": {"status": "pending", "decided_by": None, "decided_at": None}})
+        await db.approvals.update_one({"id": aid}, {"$set": {"status": "pending", "decided_by": None, "decided_at": None}, "$pop": {"steps": 1}})
         raise
     return {"ok": True}
 

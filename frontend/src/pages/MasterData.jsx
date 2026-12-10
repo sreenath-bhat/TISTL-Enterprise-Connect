@@ -1,5 +1,6 @@
 import { useState } from "react";
 import ResourceList from "@/pages/ResourceList";
+import { PageHeader } from "@/components/common/ui";
 
 const TABS = [["cost_centres", "Cost centres"], ["locations", "Branches & locations"], ["units", "Units of measure"], ["tax_codes", "Tax codes"]];
 
@@ -7,6 +8,7 @@ export default function MasterData() {
   const [tab, setTab] = useState(TABS[0][0]);
   return (
     <>
+      <PageHeader eyebrow="Administration" title="Master data" subtitle="Shared reference data used across modules. Codes and names must be unique." />
       <div className="flex flex-wrap gap-2" data-testid="master-data-tabs">
         {TABS.map(([k, l]) => (
           <button key={k} onClick={() => setTab(k)} data-testid={`master-tab-${k}`}
