@@ -115,7 +115,7 @@ def ctx(c):
     accs = items(a, "accounts", limit=50)
     vendors = items(a, "vendors")
     stock = a.get("/inventory/stock").json()
-    return {"item": its[0], "wh": whs[0], "acc": accs[0], "vendor": vendors[0], "stock": stock, "whs": whs}
+    return {"item": its[0], "wh": whs[0], "acc": accs[0], "vendor": next(v for v in vendors if v.get("status") == "active"), "stock": stock, "whs": whs}
 
 
 class TestQuotes:

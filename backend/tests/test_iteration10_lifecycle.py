@@ -57,7 +57,7 @@ def ctx(c):
     vendors = a.get("/v1/vendors").json()["items"]
     whs = a.get("/v1/warehouses").json()["items"]
     projs = [p for p in a.get("/v1/projects", params={"limit": 100}).json()["items"] if p.get("account_id")]
-    return {"acc": accs[0], "vendor": vendors[0], "wh": whs[0], "proj": projs[0]}
+    return {"acc": accs[0], "vendor": next(v for v in vendors if v.get("status") == "active"), "wh": whs[0], "proj": projs[0]}
 
 
 # ---------- 3-way match ----------

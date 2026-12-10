@@ -7,6 +7,7 @@ import DataTable from "@/components/common/DataTable";
 import FormDialog from "@/components/common/FormDialog";
 import { ErrorNote, Loading, PageHeader, Panel, Stat } from "@/components/common/ui";
 import PeoplePanel from "@/components/hr/PeoplePanel";
+import IdCardPanel from "@/components/idcard/IdCardPanel";
 import { RESOURCES } from "@/config/resources";
 import { errMsg, useApi, useFetch } from "@/lib/api";
 import { fdate } from "@/lib/format";
@@ -55,6 +56,7 @@ export default function MyHR() {
       <Panel title="My documents (resume, certificates, experience & relieving letters)">
         <DataTable columns={RESOURCES.employee_documents.columns.slice(1)} rows={docs.data?.items} testid="my-documents-table" onRowClick={go("employee_documents")} empty="Upload your resume and certificates" />
       </Panel>
+      <IdCardPanel emp={e} reload={emp.reload} />
       <PeoplePanel rec={e} reload={emp.reload} />
       <FormDialog open={dlg === "leave"} onOpenChange={(o) => !o && setDlg(null)} title="Apply for leave" testid="my-leave"
         fields={RESOURCES.leave_requests.fields.filter((f) => f.key !== "employee_id")}

@@ -50,3 +50,24 @@ async def seed_work():
                                         "end_date": d(25), "value": 1800000, "billing_frequency": "quarterly", "notice_days": 45, "auto_renew": False,
                                         "obligations": "99.5% uptime, 4-hour P1 response"}, m)
         await db.contracts.update_one({"id": ct["id"]}, {"$set": {"status": "active"}})
+
+
+async def seed_field_vendor():
+    set_tenant(DEMO_TENANT)
+    if await db.service_visits.count_documents({"tenant_id": DEMO_TENANT}):
+        return
+    m = SYSTEM
+    acc = await db.accounts.find_one({"tenant_id": DEMO_TENANT}, {"_id": 0})
+    wh = await db.warehouses.find_one({"tenant_id": DEMO_TENANT, "code": "BLR-01"}, {"_id": 0})
+    techs = await db.users.find({"tenant_id": DEMO_TENANT, "role": {"$in": ["operations", "member", "support"]}, "status": {"$ne": "revoked"}}, {"_id": 0}).to_list(10)
+    for i, t in enumerate(techs[:3]):
+        await insert("service_visits", {"account_id": acc["id"], "technician_id": t["user_id"], "scheduled_at": f"{d(i % 2)}T{10 + i:02d}:30",
+                                        "problem": ["UPS not holding charge after power cut", "Annual preventive maintenance of server rack", "Network switch port failures"][i],
+                                        "equipment": ["APC Smart-UPS 3kVA", "42U server rack", "Cisco 2960 switch"][i], "site_address": "Prestige Tech Park, Outer Ring Road, Bengaluru 560103",
+                                        "contact_name": "Facility desk", "contact_phone": "+91 80 4000 1234", "warehouse_id": (wh or {}).get("id"),
+                                        "labour_rate": 1200, "chargeable": i != 1, "priority": ["high", "medium", "high"][i]}, m)
+    v = await insert("vendors", {"name": "Sai Facility Services", "legal_name": "Sai Facility Services Pvt Ltd", "vendor_type": "services", "category": "Facility management",
+                                 "contact_person": "Ravi Shankar", "email": "accounts@saifacility.example", "phone": "+91 98450 12345", "address_line1": "12, 2nd Cross, HSR Layout",
+                                 "city": "Bengaluru", "state": "Karnataka", "pincode": "560102", "gstin": "29AAJCS4455K1Z3", "payment_terms_days": 30,
+                                 "bank_account_name": "Sai Facility Services Pvt Ltd", "bank_account_number": "50200012345678", "bank_ifsc": "HDFC0001234", "bank_name": "HDFC Bank"}, m)
+    return v

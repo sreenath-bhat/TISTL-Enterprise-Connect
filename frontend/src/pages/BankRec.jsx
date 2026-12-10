@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { Link } from "react-router-dom";
-import { Link2, Upload, Wand2 } from "lucide-react";
+import { Link2, Sparkles, Upload, Wand2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import DataTable from "@/components/common/DataTable";
 import { ErrorNote, PageHeader, Panel, Stat } from "@/components/common/ui";
@@ -22,7 +22,7 @@ function LineActions({ line, done, accounts }) {
           onClick={() => run(() => api.post(`/bank/lines/${line.id}/match`, { payment_id: p.id }), `Matched to ${p.number}`)}>{p.number} · {p.party_name}</Button>
       )) : <span className="text-xs text-slate-500" data-testid={`no-match-${line.id}`}>No payment with this amount ±5 days</span>}
       <select className="h-8 rounded-md border border-slate-200 bg-white px-2 text-xs" defaultValue="" data-testid={`book-account-${line.id}`}
-        onChange={(e) => e.target.value && run(() => api.post(`/bank/lines/${line.id}/book`, { account_code: e.target.value }), "Booked to ledger")}>
+        onChange={(e) => e.target.value && run(async () => { const r = await api.post(`/bank/lines/${line.id}/book`, { account_code: e.target.value }); if (r.data.rule_suggestion) toast.info(`You've booked "${r.data.rule_suggestion.contains}" ${r.data.rule_suggestion.times} times — a rule is suggested above`); }, "Booked to ledger")}>
         <option value="">Book to account…</option>
         {accounts.map((a) => <option key={a.code} value={a.code}>{a.code} · {a.name}</option>)}
       </select>
@@ -40,13 +40,36 @@ function LineActions({ line, done, accounts }) {
   );
 }
 
+function Suggestions({ data, done }) {
+  const { api } = useApi();
+  if (!data?.items?.length) return null;
+  const act = async (fn, msg) => { try { await fn(); toast.success(msg); done(); } catch (e) { toast.error(errMsg(e)); } };
+  return (
+    <Panel title={<span className="flex items-center gap-2"><Sparkles className="h-4 w-4 text-yellow-600" />Suggested statement rules</span>} testid="rule-suggestions">
+      {data.items.map((x) => (
+        <div key={`${x.key}-${x.account_code}-${x.direction}`} className="flex flex-wrap items-center gap-3 border-b border-slate-100 px-4 py-3 text-sm last:border-0" data-testid={`rule-suggestion-${x.key.replace(/\s+/g, "-")}`}>
+          <div className="min-w-0 flex-1">
+            <p className="font-medium text-slate-900">Lines containing <span className="font-num rounded bg-slate-100 px-1">{x.contains}</span> → {x.account_code} · {x.account_name}</p>
+            <p className="text-xs text-slate-500">You booked this {x.times} times by hand (money {x.direction}){x.waiting ? ` · ${x.waiting} waiting line(s) will be booked now` : ""}. e.g. {x.examples[0]}</p>
+          </div>
+          <Button size="sm" className="bg-yellow-400 text-slate-900 hover:bg-yellow-300" data-testid={`accept-suggestion-${x.key.replace(/\s+/g, "-")}`}
+            onClick={() => act(async () => { await api.post("/v1/bank_rules", { name: x.name, contains: x.contains, account_code: x.account_code, direction: x.direction }); await api.post("/bank/auto-match"); }, "Rule created and applied")}>Create rule</Button>
+          <Button size="sm" variant="ghost" data-testid={`dismiss-suggestion-${x.key.replace(/\s+/g, "-")}`}
+            onClick={() => act(() => api.post("/bank/rule-suggestions/dismiss", { key: x.key, account_code: x.account_code, direction: x.direction }), "Suggestion dismissed")}><X className="h-4 w-4" /></Button>
+        </div>
+      ))}
+    </Panel>
+  );
+}
+
 export default function BankRec() {
   const { api } = useApi();
   const [tab, setTab] = useState("unmatched");
   const sum = useFetch("/bank/summary");
   const accts = useFetch("/bank/accounts");
   const lines = useFetch(`/v1/bank_lines?status=${tab}&limit=200&sort=-date`, [tab]);
-  const reload = () => { sum.reload(); lines.reload(); };
+  const sugg = useFetch("/bank/rule-suggestions");
+  const reload = () => { sum.reload(); lines.reload(); sugg.reload(); };
   const onFile = async (file) => {
     if (!file) return;
     try { const r = await api.post("/bank/import", { csv: await file.text() }); toast.success(`${r.data.imported} lines imported, ${r.data.auto_matched} matched, ${r.data.rule_booked} booked by rules, ${r.data.skipped} skipped`); reload(); }
@@ -73,6 +96,7 @@ export default function BankRec() {
           <Stat label="Payments not on statement" value={s.unreconciled_payments} testid="bank-unreconciled-payments" />
         </div>
       )}
+      <Suggestions data={sugg.data} done={reload} />
       <div className="flex gap-1">
         {["unmatched", "matched"].map((t) => (
           <button key={t} onClick={() => setTab(t)} data-testid={`bank-tab-${t}`}

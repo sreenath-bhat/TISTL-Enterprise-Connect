@@ -56,7 +56,7 @@ async def seed():
         if cost:
             await move_stock(it["id"], blr["id"], reorder * 3, "opening", "Opening stock", m)
             await move_stock(it["id"], bom["id"], max(reorder, 2), "opening", "Opening stock", m)
-    vendors = [await insert("vendors", {"name": n, "gstin": g, "state": s, "email": e}, m) for n, g, s, e in [
+    vendors = [await insert("vendors", {"name": n, "gstin": g, "state": s, "email": e}, m, "active") for n, g, s, e in [
         ("Redington India Ltd", "33AABCR0347P1ZD", "Tamil Nadu", "orders@redington.example"),
         ("Ingram Micro India", "27AAACI1195H1Z2", "Maharashtra", "india@ingram.example"),
         ("Karnataka Power Systems", "29AAGCK2211B1Z9", "Karnataka", "sales@kps.example")]]

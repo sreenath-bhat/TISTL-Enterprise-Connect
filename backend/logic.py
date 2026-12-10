@@ -170,6 +170,10 @@ async def prepare(entity: str, doc: dict, member: dict, creating: bool):
     await prepare_modules(entity, doc, member, creating)
     from lifecycle import prepare_lifecycle
     await prepare_lifecycle(entity, doc, member, creating)
+    from field_service import prepare_field
+    await prepare_field(entity, doc, member, creating)
+    from vendor_onboarding import prepare_vendor
+    await prepare_vendor(entity, doc, member, creating)
 
 
 async def _round_robin():
@@ -215,6 +219,14 @@ async def insert(entity: str, data: dict, member: dict, status: str = None) -> d
     if entity == "payroll_runs":
         from hr import after_create
         await after_create(entity, doc, member)
+    if entity == "employees" and doc.get("status") == "active":
+        from idcards import issue_card
+        try:
+            card = await issue_card(doc, member)
+            doc.update(id_card_id=card["id"], id_card_number=card["number"])
+        except Exception as exc:
+            import logging
+            logging.getLogger(__name__).exception("ID card issue failed for %s: %s", doc.get("number"), exc)
     return doc
 
 
@@ -259,7 +271,9 @@ async def apply_decision(approval: dict, decision: str, member: dict):
     doc = await get_doc(approval["entity"], approval["record_id"])
     if doc["status"] != "pending_approval":
         fail(409, "Record is no longer awaiting approval")
-    await save(approval["entity"], doc, member, f"approval_{decision}", {"status": "approved" if decision == "approve" else "rejected"})
+    status = "approved" if decision == "approve" else "rejected"
+    extra = {"status": "active", "bank_change_pending": False, "approved_at": now(), "approved_by": member.get("name", "")} if approval["entity"] == "vendors" and status == "approved" else {"status": status}
+    await save(approval["entity"], doc, member, f"approval_{decision}", extra)
 
 
 # ---------- Journals ----------

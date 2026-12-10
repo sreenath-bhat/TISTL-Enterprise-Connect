@@ -2,6 +2,7 @@ import csv
 import io
 import logging
 import os
+import re
 from datetime import date, datetime, timedelta, timezone
 
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, Header, HTTPException, Request
@@ -280,7 +281,64 @@ async def book_line(lid: str, body: dict = Body(...), member: dict = Depends(req
         fail(422, "Book outflows as bank charges and inflows as interest")
     if not await _book(line, acct, body.get("kind", "manual").replace("_", " "), member):
         fail(409, "Line already handled")
-    return await get_doc("bank_lines", lid)
+    key = desc_key(line.get("description", ""))
+    sugg = next((x for x in await rule_suggestions_list() if x["key"] == key and x["account_code"] == acct), None)
+    return {**await get_doc("bank_lines", lid), "rule_suggestion": sugg}
+
+
+SUGGEST_AFTER = 3
+_STOP = {"neft", "imps", "rtgs", "upi", "ach", "nach", "ecs", "txn", "ref", "the", "and", "for", "from", "payment", "transfer", "trf", "inb", "ibk", "mmt",
+         "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec", "january", "february", "march", "april", "june", "july",
+         "august", "september", "october", "november", "december", "bank", "ltd", "pvt", "via", "chq", "cheque", "debit", "credit"}
+
+
+def desc_key(text: str) -> str:
+    return " ".join([w for w in re.findall(r"[a-z]{3,}", (text or "").lower()) if w not in _STOP][:2])
+
+
+async def rule_suggestions_list():
+    org = await get_org()
+    dismissed = set(org.get("bank_rule_dismissed") or [])
+    rules = await db.bank_rules.find({"tenant_id": tenant()}, {"_id": 0, "contains": 1, "account_code": 1}).to_list(500)
+    groups = {}
+    for ln in await db.bank_lines.find({"tenant_id": tenant(), "status": "matched", "account_code": {"$nin": [None, ""]}, "rule_id": {"$in": [None, ""]},
+                                        "match_type": {"$nin": ["auto", "manual payment"]}}, {"_id": 0, "description": 1, "amount": 1, "account_code": 1, "date": 1}).to_list(5000):
+        key = desc_key(ln.get("description"))
+        if not key:
+            continue
+        g = groups.setdefault((key, ln["account_code"], "out" if ln["amount"] < 0 else "in"), [])
+        g.append(ln)
+    out = []
+    for (key, acct, direction), lines in groups.items():
+        if len(lines) < SUGGEST_AFTER or f"{key}|{acct}|{direction}" in dismissed:
+            continue
+        texts = [(ln.get("description") or "").lower() for ln in lines]
+        contains = key if all(key in t for t in texts) else key.split()[0]
+        if not all(contains in t for t in texts) or any(r["contains"].lower() in t for r in rules for t in texts[:1]):
+            continue
+        waiting = await db.bank_lines.count_documents({"tenant_id": tenant(), "status": "unmatched", "description": {"$regex": re.escape(contains), "$options": "i"},
+                                                       "amount": {"$lt": 0} if direction == "out" else {"$gt": 0}})
+        out.append({"key": key, "contains": contains.upper(), "account_code": acct, "account_name": ACCOUNT_NAMES.get(acct, ""), "direction": direction,
+                    "times": len(lines), "examples": [ln["description"] for ln in lines[:3]], "waiting": waiting,
+                    "name": f"{contains.upper()} → {ACCOUNT_NAMES.get(acct, acct)}"})
+    return sorted(out, key=lambda x: -x["times"])
+
+
+@router.get("/bank/rule-suggestions")
+async def rule_suggestions(member: dict = Depends(require_role("admin", "finance"))):
+    return {"items": await rule_suggestions_list(), "threshold": SUGGEST_AFTER}
+
+
+@router.post("/bank/rule-suggestions/dismiss")
+async def dismiss_suggestion(body: dict = Body(...), member: dict = Depends(require_role("admin", "finance"))):
+    if member["read_only"]:
+        raise HTTPException(403, "Your subscription has expired. The workspace is read-only until the plan is renewed.")
+    tag = f"{body.get('key', '')}|{body.get('account_code', '')}|{body.get('direction', '')}"
+    if not any(f"{x['key']}|{x['account_code']}|{x['direction']}" == tag for x in await rule_suggestions_list()):
+        fail(404, "Suggestion not found")
+    await db.organizations.update_one({"tenant_id": tenant()}, {"$addToSet": {"bank_rule_dismissed": tag}})
+    await audit(member, "rule_suggestion_dismissed", "bank_rules", tenant(), tag)
+    return {"ok": True}
 
 
 @router.get("/bank/accounts")

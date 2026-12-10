@@ -34,6 +34,10 @@ import digest  # noqa: E402
 import sso_oidc  # noqa: E402
 import sso_saml  # noqa: E402
 import compliance  # noqa: E402
+import gst_returns  # noqa: E402
+import field_service  # noqa: E402
+import idcards  # noqa: E402
+import vendor_onboarding  # noqa: E402
 from logic import (access, can_read, entity_or_404, ACTIONS, ENTITIES, FILTERS, PROTECTED, apply_decision, fail, get_doc, insert, move_stock, prepare,  # noqa: E402
                    record_payment, roles_for, save)
 import reports  # noqa: E402
@@ -428,6 +432,10 @@ app.include_router(digest.router)
 app.include_router(sso_oidc.router)
 app.include_router(sso_saml.router)
 app.include_router(compliance.router)
+app.include_router(gst_returns.router)
+app.include_router(field_service.router)
+app.include_router(idcards.router)
+app.include_router(vendor_onboarding.router)
 app.include_router(api)
 app.include_router(clerk_router)
 app.add_middleware(CORSMiddleware, allow_credentials=False, allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
@@ -445,8 +453,9 @@ async def startup():
         await seed()
         from seed_hr import seed_platform
         await seed_platform()
-        from seed_work import seed_work
+        from seed_work import seed_field_vendor, seed_work
         await seed_work()
+        await seed_field_vendor()
     except Exception as exc:
         log.exception("seed failed: %s", exc)
     try:

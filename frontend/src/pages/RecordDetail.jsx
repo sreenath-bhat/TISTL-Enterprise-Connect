@@ -4,6 +4,9 @@ import { ArrowLeft, FileDown, Pencil } from "lucide-react";
 import { openFile } from "@/lib/files";
 import PeoplePanel from "@/components/hr/PeoplePanel";
 import { AssetPanel, DocumentPanel, TaskPanel } from "@/components/work/WorkPanels";
+import FieldVisitPanel from "@/components/field/FieldVisitPanel";
+import VendorPanel from "@/components/vendor/VendorPanel";
+import IdCardPanel, { IdCardRecord } from "@/components/idcard/IdCardPanel";
 import { PayrollRun, PayslipView } from "@/pages/Payroll";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -18,7 +21,7 @@ import DocView from "@/pages/DocView";
 import ProjectDetail from "@/pages/ProjectDetail";
 import TicketDetail from "@/pages/TicketDetail";
 
-const HIDDEN = new Set(["created_by_name", "id", "tenant_id", "_history", "version", "created_by", "updated_by", "lines", "thread", "title", "name", "subject", "status"]);
+const HIDDEN = new Set(["token", "photo_file_id", "signature_file_id", "created_by_name", "id", "tenant_id", "_history", "version", "created_by", "updated_by", "lines", "thread", "title", "name", "subject", "status"]);
 const REF_LINKS = { account_id: "accounts", deal_id: "deals", project_id: "projects", invoice_id: "invoices", contact_id: "contacts", sales_order_id: "sales_orders", vendor_id: "vendors", lead_id: "leads", bill_id: "bills" };
 
 export function History({ items }) {
@@ -101,12 +104,16 @@ function GenericDetail({ entity, rec, reload }) {
           These details were read from your receipt photo{rec.scan_confidence ? ` (${Math.round(rec.scan_confidence * 100)}% confident)` : ""}. Check the amount, date and category — use Edit to correct anything — then submit for approval.
         </div>
       )}
+      {cfg.panel === "visit" && <FieldVisitPanel rec={rec} reload={reload} />}
+      {cfg.panel === "idcard" && <IdCardRecord rec={rec} />}
+      {cfg.panel === "vendor" && <VendorPanel rec={rec} reload={reload} />}
       <Panel title="Details"><FieldGrid rec={rec} /></Panel>
       {Array.isArray(rec.lines) && rec.lines.length > 0 && (
         <Panel title="Lines">
           <DataTable testid="journal-lines-table" rows={rec.lines} columns={[{ key: "account_code", label: "Code", mono: true }, { key: "account_name", label: "Account" }, { key: "debit", type: "inr" }, { key: "credit", type: "inr" }]} />
         </Panel>
       )}
+      {entity === "employees" && <IdCardPanel emp={rec} reload={reload} />}
       {entity === "employees" && <PeoplePanel rec={rec} reload={reload} />}
       {cfg.panel === "task" && <TaskPanel rec={rec} reload={reload} />}
       {cfg.panel === "document" && <DocumentPanel rec={rec} reload={reload} />}

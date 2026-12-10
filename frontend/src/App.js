@@ -27,6 +27,10 @@ import SsoSettings from "@/pages/SsoSettings";
 import MasterData from "@/pages/MasterData";
 import BankRec from "@/pages/BankRec";
 import Compliance from "@/pages/Compliance";
+import GstReturns from "@/pages/GstReturns";
+import MyVisits from "@/pages/MyVisits";
+import IdCardDesign from "@/pages/IdCardDesign";
+import { IdCardPrint, VerifyId } from "@/pages/IdCardPrint";
 import SsoTicket from "@/components/auth/SsoTicket";
 import SsoSignIn from "@/components/auth/SsoSignIn";
 
@@ -73,6 +77,8 @@ function App() {
             <Route path="/sso-ticket" element={<AuthPage><SsoTicket /></AuthPage>} />
             <Route path="/sso-callback" element={<AuthPage><AuthenticateWithRedirectCallback signInFallbackRedirectUrl="/app" signUpFallbackRedirectUrl="/app" /><p className="text-sm text-slate-500" data-testid="sso-callback-text">Completing sign-in…</p></AuthPage>} />
             <Route path="/sign-up/*" element={<AuthPage><SignUp routing="path" path="/sign-up" signInUrl="/sign-in" /></AuthPage>} />
+            <Route path="/verify/id/:token" element={<VerifyId />} />
+            <Route path="/print/id-card/:id" element={<Protected><IdCardPrint /></Protected>} />
             <Route path="/app" element={<Protected><AppShell /></Protected>}>
               <Route index element={<Dashboard />} />
               <Route path="approvals" element={<Approvals />} />
@@ -82,6 +88,9 @@ function App() {
               <Route path="admin/master-data" element={<MasterData />} />
               <Route path="finance/bank" element={<BankRec />} />
               <Route path="compliance" element={<Compliance />} />
+              <Route path="compliance/gst" element={<GstReturns />} />
+              <Route path="field" element={<MyVisits />} />
+              <Route path="hr/id-card-design" element={<IdCardDesign />} />
               <Route path="reports" element={<ReportCatalog />} />
               <Route path="reports/:rid" element={<ReportView />} />
               <Route path="admin/users" element={<Users />} />

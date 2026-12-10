@@ -113,8 +113,49 @@ async def calendar(member: dict = Depends(current_member)):
     for i in items:
         i["overdue"] = i["status"] in {"pending", "overdue"} and i["due_date"] < td
         i["days_left"] = (date.fromisoformat(i["due_date"]) - date.today()).days
-    return {"items": items, "obligations": {k: {"law": v[0], "title": v[1], "frequency": v[2], "owner_role": v[3]} for k, v in OBLIGATIONS.items()},
-            "disabled": (await get_org()).get("compliance_disabled") or []}
+    org = await get_org()
+    people = await _eligible()
+    names = {p["user_id"]: p["name"] for p in people}
+    owners = {k: v for k, v in (org.get("compliance_owners") or {}).items() if v in names}
+    for i in items:
+        i["owner_name"] = names.get(owners.get(i["code"]), "")
+    return {"items": items, "obligations": {k: {"law": v[0], "title": v[1], "frequency": v[2], "owner_role": v[3], "owner_id": owners.get(k, ""),
+                                                "owner_name": names.get(owners.get(k), "")} for k, v in OBLIGATIONS.items()},
+            "disabled": org.get("compliance_disabled") or [], "people": people}
+
+
+async def _eligible():
+    rows = await db.users.find({"tenant_id": tenant(), "status": {"$ne": "revoked"}, "role": {"$in": list(OWNERS)}}, {"_id": 0, "user_id": 1, "name": 1, "role": 1, "email": 1}).to_list(500)
+    return [{"user_id": u["user_id"], "name": u.get("name") or u.get("email") or "User", "role": u["role"]} for u in sorted(rows, key=lambda u: u.get("name") or "")]
+
+
+@router.put("/compliance/owners")
+async def set_owners(body: dict, member: dict = Depends(current_member)):
+    if member["role"] != "admin" or member["read_only"]:
+        fail(403, "Only an admin can assign compliance owners")
+    ok = {p["user_id"]: p["name"] for p in await _eligible()}
+    owners = {}
+    for code, uid in (body.get("owners") or {}).items():
+        if code not in OBLIGATIONS:
+            fail(422, f"Unknown filing {code}")
+        if uid and uid not in ok:
+            fail(422, "Owners must be active admin, finance or HR users")
+        if uid:
+            owners[code] = uid
+    old = (await get_org()).get("compliance_owners") or {}
+    await db.organizations.update_one({"tenant_id": tenant()}, {"$set": {"compliance_owners": owners}})
+    moved = 0
+    for code in set(old) | set(owners):
+        if old.get(code) == owners.get(code):
+            continue
+        for it in await db.compliance_items.find({"tenant_id": tenant(), "code": code, "status": {"$in": ["pending", "overdue"]}, "task_id": {"$nin": [None, ""]}},
+                                                 {"_id": 0, "task_id": 1, "code": 1, "owner_role": 1}).to_list(200):
+            u = await _owner(it)
+            res = await db.tasks.update_one({"tenant_id": tenant(), "id": it["task_id"], "status": {"$ne": "done"}},
+                                            {"$set": {"assignee_id": (u or {}).get("user_id", ""), "assignee_name": (u or {}).get("name", ""), "assignee_email": (u or {}).get("email", "")}, "$inc": {"version": 1}})
+            moved += res.modified_count
+    await audit(member, "compliance_owners", "organizations", tenant(), ", ".join(f"{k}={ok[v]}" for k, v in owners.items()) or "defaults")
+    return {"owners": owners, "tasks_reassigned": moved}
 
 
 async def mark_filed(d, b, m):
@@ -139,8 +180,13 @@ async def mark_filed(d, b, m):
 ACTIONS[("compliance_items", "file")] = mark_filed
 
 
-async def _owner(role: str):
-    for r in (role, "admin"):
+async def _owner(it: dict):
+    uid = ((await get_org()).get("compliance_owners") or {}).get(it["code"])
+    if uid:
+        u = await db.users.find_one({"tenant_id": tenant(), "user_id": uid, "status": {"$ne": "revoked"}, "role": {"$in": list(OWNERS)}}, {"_id": 0})
+        if u:
+            return u
+    for r in (it["owner_role"], "admin"):
         u = await db.users.find_one({"tenant_id": tenant(), "role": r, "status": {"$ne": "revoked"}}, {"_id": 0}, sort=[("created_at", 1)])
         if u:
             return u
@@ -156,7 +202,7 @@ async def compliance_daily() -> dict:
             horizon = (date.today() + timedelta(days=LEAD_DAYS)).isoformat()
             for it in await db.compliance_items.find({"tenant_id": tenant(), "status": {"$in": ["pending", "overdue"]}, "task_id": {"$in": [None, ""]}, "due_date": {"$lte": horizon}},
                                                      {"_id": 0}).to_list(500):
-                owner = await _owner(it["owner_role"])
+                owner = await _owner(it)
                 sysm = {"user_id": "system", "name": "Compliance calendar", "role": "admin", "email": "", "plan_modules": ["work"]}
                 t = await insert("tasks", {"title": f"File {it['title']}", "due_date": it["due_date"], "priority": "high", "team": "compliance",
                                            "assignee_id": (owner or {}).get("user_id", ""), "description": f"{it['law']} compliance due {it['due_date']}. "
@@ -166,7 +212,9 @@ async def compliance_daily() -> dict:
                 if owner and owner.get("email"):
                     await emailer.send_email(to=owner["email"], subject=f"{org['name']}: {it['title']} due {it['due_date']}",
                                              html=emailer._wrap(f"{it['law']} filing due {it['due_date']}", f"<p>{it['title']} is due on <strong>{it['due_date']}</strong>. "
-                                                                "A task has been added to your inbox.</p>", "", ""))
+                                                                "A task has been added to your inbox."
+                                                                + (" The return draft is ready to review under Compliance calendar." if it["code"] in {"GSTR1", "GSTR3B"} else "")
+                                                                + "</p>", "", ""))
             res = await db.compliance_items.update_many({"tenant_id": tenant(), "status": "pending", "due_date": {"$lt": today()}}, {"$set": {"status": "overdue"}})
             n["overdue"] += res.modified_count
         except Exception as exc:
