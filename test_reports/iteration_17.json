@@ -1,0 +1,45 @@
+{
+  "summary": "Iteration 17: retest of the iteration 16 defects. Backend: tests/test_iteration16_reception_integrity.py now has a TestIt17Retest class, 51 tests in all, run with -n 0. 50 pass and 1 fails. 8 of the 9 items are fixed. Item (6b) is still broken: you cannot check in again on a day whose record is an exception. Evidence for the fixed items: (1) A PO receive where line 2 has rejected > received returns 422 and writes 0 stock movements; the PO stays 'approved' with no receipts. Over-receiving a later line gives the same result. Parallel receives never lose updates: stock total, received_qty and receipts count always equal 2 x the number of 200s. In this run both parallel requests returned 200 every time; both are valid receipts that the server handled one after the other. (2) Host search and GET pass both show host_department = 'Engineering'. The UI pass shows 'Host Member Tester · Engineering', and the host option on /visit and /reception/kiosk reads 'Member Tester · Engineering'. (3) An operations user pre-registering for another host gets 'approved' with approved_by 'Site policy (pre-registered)' under policy none and walk_ins, and 'pending_approval' under policy all. (4) Four parallel verify_checkin calls give [200,409,409,409], and the next visitor's pass number is exactly +1, so there is no gap. (5) A monthly chain from 2027-01-31 gives 02-28, then 03-31, then 04-30. (6a) Open records 3 and 7 days old become 'exception' on the next clock-in; an 8-day-old one is left alone. (7) In a browser set to UTC the pass reads 'In 11 Dec, 09:19 pm' and 'Valid until 12 Dec, 09:19 am' (12h pass), and the print log reads 'Printed 11 Dec, 09:19 pm', all in IST and consistent. (8) /visit/<token> on a 390px mobile screen and /reception/kiosk each show exactly 1 toast, both for the client-side 'Choose the person you are visiting' and for the server 422 'Please enter a valid phone number'. (9) The PO view lines table has Received/Accepted/Rejected columns (10 | 6 | 4 | 2), and po-receipts / po-receipt-0 reads 'line 1: 6 received, 4 accepted, 2 rejected — TEST_it17 2 cracked'.",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "POST /api/hr/attendance/in (hr.clock -> hr.prepare_hr insert hook)",
+        "issue": "Item (6b) is not fixed. clock() now skips today's exception records ('date': day, status != exception), but the insert hook in prepare_hr (hr.py ~line 99-101) still blocks ANY attendance record for the same employee and date: find_one({employee_id, date}) -> 409 'Attendance already recorded for this date'. So if today's record is an exception, the user still cannot check in again. Repro: an exception record for today plus open records from 3 and 7 days ago -> POST /hr/attendance/in returns 409. Fix: add status {'$ne': 'exception'} to the duplicate check in prepare_hr, or let clock() pass a flag to skip it. Then make sure reports and payroll do not count two records for that day.",
+        "priority": "HIGH"
+      }
+    ],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iteration16_reception_integrity.py",
+    "/app/backend/tests/it17_ui_seed.py",
+    "/app/test_reports/pytest/it17.xml"
+  ],
+  "action_items": [
+    "hr.prepare_hr: leave exception records out of the 'Attendance already recorded for this date' check (or skip the check when clock() starts a new check-in), so a new check-in is allowed when today's record is an exception. Rerun TestIt17Retest::test_attendance_old_open_and_today_exception[True]."
+  ],
+  "critical_code_review_comments": [
+    "po_receive now checks every line before claiming the version (CAS on version+status), then moves stock. That is correct. The CAS sits outside a transaction, so a crash between the claim and save() would leave the version bumped with no receipt. This is low risk.",
+    "verify_checkin takes the VP counter only after save() succeeds, so a request that loses the race never uses a number. The counter key is per IST date. Correct.",
+    "The print endpoint uses a CAS on print_count, so no print_log entries are lost. Six parallel reprints often all return 200 because the server handles them one after the other; the old test assertion '409 in codes' was flaky and has been relaxed.",
+    "pass_data matches the host's employee with a case-insensitive regex on 'email' (escaped). Fine, but it does a collection scan when the field has no index."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iteration16_reception_integrity.py",
+    "/app/backend/tests/it17_ui_seed.py"
+  ],
+  "success_rate": {
+    "backend": "98% (50/51); retest items 8/9 fixed",
+    "frontend": "100% (items 2-UI, 7, 8, 9 verified)"
+  },
+  "seed_data_creation": "TEST_it17 visitor, PO, tasks and attendance records were created and then deleted by id. Reception settings are confirmed restored: host_approval none, retention 90, template badge, kiosk timeout 90, require_photo true, original site_token. The member's attendance was backed up and restored.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && python3 /app/scripts/clerk_tokens.py --ticket && pytest tests/test_iteration16_reception_integrity.py -n 0. The only failing test is TestIt17Retest::test_attendance_old_open_and_today_exception[True] (prepare_hr duplicate-date guard). UI: python3 tests/it17_ui_seed.py seed|clean writes /tmp/it17_ui.json (visitor_id, po_id). Log in via /sign-in?__clerk_ticket=<operations ticket>, then open /print/visitor-pass/<id> and /app/purchase_orders/<id>. Use a Playwright context with timezone_id='UTC' for the IST check.",
+  "rca of the issue": "Attendance: there are two guards against a second record on the same day. clock() was fixed to ignore exception records, but the generic create hook prepare_hr(entity='attendance', creating) still runs on insert() and rejects any record for that employee and date, whatever its status."
+}

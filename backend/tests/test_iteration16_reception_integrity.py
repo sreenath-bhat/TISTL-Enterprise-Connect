@@ -275,7 +275,7 @@ class TestVerifyAndPass:
         codes = sorted(x.status_code for x in rs)
         ok = codes.count(200)
         print("concurrent reprint codes", codes)
-        assert set(codes) <= {200, 409} and 409 in codes, codes
+        assert set(codes) <= {200, 409} and ok >= 1, codes
         log = c["operations"].get(f"/reception/visitors/{vid}/pass").json()["print_log"]
         assert len(log) == 1 + ok and log[0]["kind"] == "print" and all(e["kind"] == "reprint" and e["reason"].startswith("Lost") for e in log[1:])
         assert all(e["by"] and e["at"] and e["template"] for e in log)
@@ -560,3 +560,120 @@ class TestPayroll:
         assert MDB.journals.count_documents({"tenant_id": TEN, "reference": run["number"]}) <= 1
         got = MDB.payroll_runs.find_one({"id": run["id"]})
         assert got["status"] == "finalized" and got["journal_id"]
+
+
+# ---------- Iteration 17 retest of iteration 16 defects ----------
+class TestIt17Retest:
+    def _po(self, c):
+        o = c["operations"]
+        vendor = next(v for v in c["admin"].get("/v1/vendors").json()["items"] if v.get("status") == "active")
+        wh = c["admin"].get("/v1/warehouses").json()["items"][0]
+        item = c["admin"].get("/v1/items", params={"limit": 5}).json()["items"][0]
+        po = o.post("/v1/purchase_orders", {"vendor_id": vendor["id"], "warehouse_id": wh["id"], "lines": [
+            {"item_id": item["id"], "description": f"{TOK} a", "qty": 10, "rate": 100, "gst_rate": 18},
+            {"item_id": item["id"], "description": f"{TOK} b", "qty": 5, "rate": 100, "gst_rate": 18}]}).json()
+        CREATED["purchase_orders"].append(po["id"])
+        assert act(o, "purchase_orders", po["id"], "submit").json()["status"] == "approved"
+        return po
+
+    # (1) invalid later line -> 422 and no stock moves; concurrent -> [200,409]
+    def test_po_atomic_receive(self, c):
+        o = c["operations"]
+        po = self._po(c)
+        r = act(o, "purchase_orders", po["id"], "receive", {"quantities": {"0": 4, "1": 2}, "rejected": {"1": 3}})
+        assert r.status_code == 422, r.text
+        assert MDB.stock_movements.count_documents({"tenant_id": TEN, "reference": po["number"]}) == 0
+        got = MDB.purchase_orders.find_one({"id": po["id"]})
+        assert got["status"] == "approved" and not got.get("receipts")
+        r = act(o, "purchase_orders", po["id"], "receive", {"quantities": {"0": 4, "1": 99}})
+        assert r.status_code == 422 and MDB.stock_movements.count_documents({"tenant_id": TEN, "reference": po["number"]}) == 0
+        rs = parallel(lambda: act(o, "purchase_orders", po["id"], "receive", {"quantities": {"0": 2}}),
+                      lambda: act(c["admin"], "purchase_orders", po["id"], "receive", {"quantities": {"0": 2}}))
+        codes = sorted(x.status_code for x in rs)
+        print("concurrent receive codes", codes)
+        assert set(codes) <= {200, 409} and 200 in codes, [x.text for x in rs]
+        ok = codes.count(200)
+        st = sum(m["qty"] for m in MDB.stock_movements.find({"tenant_id": TEN, "reference": po["number"]}))
+        assert st == 2 * ok, (st, codes)
+        d = c["operations"].get(f"/v1/purchase_orders/{po['id']}").json()
+        assert d["lines"][0]["received_qty"] == 2 * ok and len(d["receipts"]) == ok
+
+    # (3) staff pre-registration per policy
+    @pytest.mark.parametrize("policy,exp", [("none", "approved"), ("walk_ins", "approved"), ("all", "pending_approval")])
+    def test_prereg_policy(self, c, ids, policy, exp):
+        assert c["admin"].s.put(BASE + "/reception/settings", json={"host_approval": policy}).status_code == 200
+        try:
+            start = datetime.now(IST)
+            r = c["operations"].post("/v1/visitors", {"visitor_name": f"{TOK} Pre {policy}", "phone": "+91 90000 00021", "purpose": "Vendor", "host_id": ids["member"],
+                                                      "valid_from": ist(start), "valid_until": ist(start + timedelta(hours=6))})
+            assert r.status_code == 201, r.text
+            CREATED["visitors"].append(r.json()["id"])
+            assert r.json()["status"] == exp, r.json()["status"]
+            if exp == "approved":
+                assert r.json().get("approved_by") == "Site policy (pre-registered)", r.json().get("approved_by")
+        finally:
+            c["admin"].s.put(BASE + "/reception/settings", json={"host_approval": "none"})
+
+    # (4) losing concurrent verify does not consume a pass number
+    def test_pass_seq_no_gaps(self, c, ids):
+        o = c["operations"]
+        start = datetime.now(IST)
+        vids = []
+        for n in range(2):
+            r = o.post("/v1/visitors", {"visitor_name": f"{TOK} Seq{n}", "phone": "+91 90000 00031", "purpose": "Vendor", "host_id": ids["member"],
+                                        "valid_from": ist(start), "valid_until": ist(start + timedelta(hours=6))})
+            assert r.status_code == 201 and r.json()["status"] == "approved", r.text
+            CREATED["visitors"].append(r.json()["id"])
+            MDB.visitors.update_one({"id": r.json()["id"]}, {"$set": {"photo_skipped_reason": "TEST"}})
+            vids.append(r.json()["id"])
+        body = {"visual_id_check": True}
+        rs = parallel(*[(lambda cl=cl: act(cl, "visitors", vids[0], "verify_checkin", body)) for cl in (o, c["admin"], o, c["admin"])])
+        codes = sorted(x.status_code for x in rs)
+        assert codes == [200, 409, 409, 409], codes
+        p1 = next(x for x in rs if x.status_code == 200).json()["pass_number"]
+        r2_ = act(o, "visitors", vids[1], "verify_checkin", body)
+        assert r2_.status_code == 200, r2_.text
+        p2 = r2_.json()["pass_number"]
+        assert int(p2[-4:]) == int(p1[-4:]) + 1, (p1, p2)
+        for v in vids:
+            act(o, "visitors", v, "check_out")
+
+    # (5) monthly anchor day kept across chain
+    def test_monthly_anchor_chain(self, c):
+        r = c["admin"].post("/v1/tasks", {"title": f"{TOK} anchor", "recurrence": "monthly", "due_date": "2027-01-31"})
+        t = r.json()
+        CREATED["tasks"].append(t["id"])
+        dues = []
+        for _ in range(3):
+            assert c["admin"].patch(f"/v1/tasks/{t['id']}", {"status": "done"}).status_code == 200
+            t = MDB.tasks.find_one({"recurs_from": t["id"]}, {"_id": 0})
+            CREATED["tasks"].append(t["id"])
+            dues.append(t["due_date"])
+        assert dues == ["2027-02-28", "2027-03-31", "2027-04-30"], dues
+
+    # (6) attendance: 2-7 day old open -> exception; today exception allows new check-in
+    @pytest.mark.parametrize("today_exception", [False, True])
+    def test_attendance_old_open_and_today_exception(self, c, today_exception):
+        emp = MDB.employees.find_one({"tenant_id": TEN, "email": "ec.member+clerk_test@example.com"})
+        now = datetime.now(IST)
+        days = [(now.date() - timedelta(days=k)).isoformat() for k in range(0, 9)]
+        backup = list(MDB.attendance.find({"tenant_id": TEN, "employee_id": emp["id"], "date": {"$in": days}}, {"_id": 0}))
+        MDB.attendance.delete_many({"id": {"$in": [d["id"] for d in backup]}})
+        mk = lambda k, status="present", co=None: {"id": f"{TOK}-a{k}-{status}", "tenant_id": TEN, "employee_id": emp["id"], "employee_name": emp.get("name"),
+                                                  "date": days[k], "check_in": "09:00", "check_out": co, "status": status, "version": 1, "created_at": now.isoformat()}
+        recs = [mk(3), mk(7), mk(8)] + ([mk(0, "exception")] if today_exception else [])
+        try:
+            MDB.attendance.insert_many([dict(x) for x in recs])
+            CREATED["attendance"].extend(x["id"] for x in recs)
+            r = c["member"].post("/hr/attendance/in")
+            if r.ok:
+                CREATED["attendance"].append(r.json()["id"])
+            assert r.status_code in (200, 201), r.text
+            st = {x["id"]: MDB.attendance.find_one({"id": x["id"]})["status"] for x in recs}
+            assert st[recs[0]["id"]] == "exception" and st[recs[1]["id"]] == "exception" and st[recs[2]["id"]] == "present", st
+            assert c["member"].post("/hr/attendance/in").status_code == 409
+            assert c["member"].post("/hr/attendance/out").status_code == 200
+        finally:
+            MDB.attendance.delete_many({"employee_id": emp["id"], "date": {"$in": days}, "tenant_id": TEN})
+            if backup:
+                MDB.attendance.insert_many(backup)

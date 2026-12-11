@@ -492,13 +492,14 @@ async def po_receive(d, b, m):
         plan.append((q, rej))
     if not any(q > 0 for q, _ in plan):
         fail(422, "Enter a quantity to receive")
-    claim = await db.purchase_orders.update_one({"id": d["id"], "version": d["version"], "status": d["status"]}, {"$inc": {"version": 1}})
-    if not claim.modified_count:
-        fail(409, "This order was changed by someone else; reload and retry")
-    d["version"] += 1
+    await get_doc("warehouses", wh)
+    for l in lines:
+        if l.get("item_id"):
+            await get_doc("items", l["item_id"])
+    moves = []
     for i, (l, (q, rej)) in enumerate(zip(lines, plan)):
         if q - rej > 0 and l.get("item_id"):
-            await move_stock(l["item_id"], wh, q - rej, "purchase_receipt", d["number"], m, l["rate"])
+            moves.append((l["item_id"], q - rej, l["rate"]))
         l["accepted_qty"] = r2(accepted_qty(l) + q - rej)
         l["received_qty"] = r2(float(l.get("received_qty") or 0) + q)
         l["rejected_qty"] = r2(float(l.get("rejected_qty") or 0) + rej)
@@ -506,7 +507,10 @@ async def po_receive(d, b, m):
             log.append({"line": i, "received": q, "accepted": r2(q - rej), "rejected": rej})
     full = all(l["accepted_qty"] >= l["qty"] for l in lines)
     receipts = [*d.get("receipts", []), {"at": now(), "by": m.get("name", ""), "warehouse_id": wh, "lines": log, "inspection_note": (b.get("inspection_note") or "").strip()}]
-    return await save("purchase_orders", d, m, "receive", {"lines": lines, "warehouse_id": wh, "receipts": receipts, "status": "received" if full else "partially_received"})
+    out = await save("purchase_orders", d, m, "receive", {"lines": lines, "warehouse_id": wh, "receipts": receipts, "status": "received" if full else "partially_received"})
+    for item_id, qty, rate in moves:
+        await move_stock(item_id, wh, qty, "purchase_receipt", d["number"], m, rate)
+    return out
 
 
 def accepted_qty(l):

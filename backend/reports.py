@@ -415,7 +415,7 @@ async def dashboard(member):
     if has_module(member, "hr"):
         out["headcount"] = await db.employees.count_documents({"tenant_id": tenant(), "status": "active"})
         out["pending_leaves"] = await db.leave_requests.count_documents({"tenant_id": tenant(), "status": "pending"})
-        out["present_today"] = await db.attendance.count_documents({"tenant_id": tenant(), "date": today()})
+        out["present_today"] = await db.attendance.count_documents({"tenant_id": tenant(), "date": today(), "status": {"$ne": "exception"}})
     out["my_open_tasks"] = await db.tasks.count_documents({"tenant_id": tenant(), "assignee_id": member["user_id"], "status": {"$ne": "done"}})
     flt = {} if role == "admin" else {"approver_role": role}
     out["pending_approvals"] = await db.approvals.count_documents({"tenant_id": tenant(), "status": "pending", **flt})

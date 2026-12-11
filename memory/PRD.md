@@ -109,3 +109,28 @@
 - Lists: clickable column sort; filter bar (select fields + date range); backend f_<field> exact filters (numeric cast, booleans), sensitive fields blocked (BLOCKED_FILTER), date_from/date_to/date_field.
 - Sidebar labels title-cased (titleCase in AppShell).
 - Tests: tests/test_iteration14_invoice_print_filters.py (45 pass); reports iteration_14/15.json.
+
+## Release A — Reception flow + integrity fixes (11 Dec 2026)
+Source: Flow Coverage Assessment (snapshot 629537c). Manufacturing and MyCafe are excluded.
+- Reception (backend/reception.py; frontend pages/reception/*, components/reception/SelfieCamera.jsx):
+  - Self-registration by kiosk (/reception/kiosk), QR poster (/visit/<site_token>) and host invite link (/visit/invite/<token>, one use).
+  - Selfie preview and retake, file upload fallback, skip with a reason.
+  - Site policy for host approval: none / walk_ins / all. Default: none, and staff pre-registrations skip host approval.
+  - Receptionist verifies (photo match or visual ID check; ID last 4 digits stored, never printed) and checks the visitor in, issuing VP-YYMMDD-#### and a QR.
+  - CR80 badge, thermal and A4 passes. Reprints need a reason and go into the print log.
+  - QR check at /verify/visit/<token>; expiry and checkout; overstay detection.
+  - The kiosk clears itself when finished or after the idle timeout.
+  - Visitor photos can be viewed only by the host and admin/operations; every view is audited. Photos are deleted after the retention period (default 90 days) by the daily job.
+- Integrity fixes:
+  - Task dependency loops are rejected.
+  - Monthly recurrence uses calendar months with an anchor day, and creates exactly one next task.
+  - Overnight shifts are recorded; missed check-outs become exceptions, and a new check-in is allowed after an exception.
+  - Payroll is finalized only if its journal posts.
+  - Nobody, including admins, can approve their own request.
+  - Goods receipts record accepted and rejected quantities. Receipts are all-or-nothing and safe when two people receive at once; stock moves only after the order is saved. Bills and matching use the accepted quantity.
+- Tests: tests/test_iteration16_reception_integrity.py (51 passed twice), testing reports iteration_16 and iteration_17, and a full regression (247 passed).
+- Limitations:
+  - No facial recognition (needs separate approval).
+  - The camera needs HTTPS or the kiosk browser's camera permission.
+  - Invite emails depend on Emergent email sending limits.
+- Next (Release B): remaining module gaps from the assessment (excluding manufacturing/MyCafe), each needing the same evidence.

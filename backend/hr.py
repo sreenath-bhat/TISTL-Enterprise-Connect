@@ -97,7 +97,7 @@ async def prepare_hr(entity, doc, member, creating):
             if doc["days"] > bal["available"]:
                 fail(422, f"Only {bal['available']} {doc['leave_type']} days available")
     if entity == "attendance" and creating:
-        if await db.attendance.find_one({"tenant_id": tenant(), "employee_id": doc["employee_id"], "date": doc["date"]}):
+        if await db.attendance.find_one({"tenant_id": tenant(), "employee_id": doc["employee_id"], "date": doc["date"], "status": {"$ne": "exception"}}):
             fail(409, "Attendance already recorded for this date")
     if entity == "payroll_runs":
         if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", doc.get("month") or ""):
