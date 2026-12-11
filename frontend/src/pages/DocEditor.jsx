@@ -68,9 +68,9 @@ export default function DocEditor() {
 
   useEffect(() => {
     api.get("/v1/items?limit=500&sort=sku").then((r) => setItems(r.data.items)).catch(() => {});
-    if (id) api.get(`/v1/${entity}/${id}`).then((r) => setDoc(r.data)).catch((e) => toast.error(errMsg(e)));
-    else setDoc({ place_of_supply: orgState, date: new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }), lines: [{ ...blank }] });
-  }, [api, entity, id, orgState]);
+    if (id) api.get(`/v1/${entity}/${id}`).then((r) => setDoc((d) => d || { ...r.data, ship_to_same: !(r.data.ship_to_name || r.data.ship_to_address) })).catch((e) => toast.error(errMsg(e)));
+    else setDoc((d) => d || { place_of_supply: orgState, date: new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }), lines: [{ ...blank }], ship_to_same: true });
+  }, [entity, id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const intra = (doc?.place_of_supply || orgState) === orgState;
   const totals = useMemo(() => calc(doc?.lines || [], intra), [doc, intra]);
@@ -82,7 +82,8 @@ export default function DocEditor() {
     setBusy(true);
     const body = { [partyKey]: doc[partyKey], place_of_supply: doc.place_of_supply, date: doc.date, due_date: doc.due_date, valid_until: doc.valid_until,
       warehouse_id: doc.warehouse_id, notes: doc.notes, vendor_ref: doc.vendor_ref,
-      ...(SHIP.includes(entity) ? Object.fromEntries(["customer_po_number", "customer_po_date", "ship_to_name", "ship_to_address", "ship_to_gstin", "ship_to_state"].map((k) => [k, doc[k] || ""])) : {}),
+      ...(SHIP.includes(entity) ? Object.fromEntries(["customer_po_number", "customer_po_date", "ship_to_name", "ship_to_address", "ship_to_gstin", "ship_to_state"]
+        .map((k) => [k, doc.ship_to_same && k.startsWith("ship_to") ? "" : doc[k] || ""])) : {}),
       lines: doc.lines.map((l) => ({ ...l, qty: Number(l.qty), rate: Number(l.rate), discount_pct: Number(l.discount_pct || 0), gst_rate: Number(l.gst_rate) })) };
     try {
       const r = id ? await api.patch(`/v1/${entity}/${id}`, { ...body, version: doc.version }) : await api.post(`/v1/${entity}`, body);
@@ -106,11 +107,16 @@ export default function DocEditor() {
           <div className="grid gap-4 p-4 sm:grid-cols-2 lg:grid-cols-4 sm:p-5">
             <label className="space-y-1.5"><span className="text-xs font-medium text-slate-600">Customer PO no.</span><input data-testid="doc-po-number" className={inputCls} {...f("customer_po_number")} /></label>
             <label className="space-y-1.5"><span className="text-xs font-medium text-slate-600">PO date</span><input data-testid="doc-po-date" type="date" className={inputCls} {...f("customer_po_date")} /></label>
-            <label className="space-y-1.5"><span className="text-xs font-medium text-slate-600">Ship-to name (blank = same as bill-to)</span><input data-testid="doc-ship-name" className={inputCls} {...f("ship_to_name")} /></label>
-            <label className="space-y-1.5"><span className="text-xs font-medium text-slate-600">Ship-to GSTIN</span><input data-testid="doc-ship-gstin" className={inputCls} {...f("ship_to_gstin")} /></label>
-            <label className="space-y-1.5 lg:col-span-3"><span className="text-xs font-medium text-slate-600">Ship-to address</span><input data-testid="doc-ship-address" className={inputCls} {...f("ship_to_address")} /></label>
-            <label className="space-y-1.5"><span className="text-xs font-medium text-slate-600">Ship-to state</span>
-              <select data-testid="doc-ship-state" className={inputCls} {...f("ship_to_state")}><option value="">—</option>{STATES.map((s) => <option key={s}>{s}</option>)}</select></label>
+            <label className="flex items-center gap-2 self-end pb-2 text-sm font-medium text-slate-700 lg:col-span-2">
+              <input type="checkbox" className="h-4 w-4 accent-yellow-600" checked={!!doc.ship_to_same} onChange={(e) => setDoc({ ...doc, ship_to_same: e.target.checked })} data-testid="doc-ship-same" />
+              Ship To: Same as Bill To</label>
+            {!doc.ship_to_same && <>
+              <label className="space-y-1.5"><span className="text-xs font-medium text-slate-600">Ship-to name *</span><input data-testid="doc-ship-name" required className={inputCls} {...f("ship_to_name")} /></label>
+              <label className="space-y-1.5"><span className="text-xs font-medium text-slate-600">Ship-to GSTIN</span><input data-testid="doc-ship-gstin" className={inputCls} {...f("ship_to_gstin")} /></label>
+              <label className="space-y-1.5 lg:col-span-2"><span className="text-xs font-medium text-slate-600">Ship-to address *</span><input data-testid="doc-ship-address" required className={inputCls} {...f("ship_to_address")} /></label>
+              <label className="space-y-1.5 lg:col-span-2"><span className="text-xs font-medium text-slate-600">Ship-to state</span>
+                <select data-testid="doc-ship-state" className={inputCls} {...f("ship_to_state")}><option value="">—</option>{STATES.map((s) => <option key={s}>{s}</option>)}</select></label>
+            </>}
           </div>
         </Panel>
       )}

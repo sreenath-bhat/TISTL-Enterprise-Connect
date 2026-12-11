@@ -135,9 +135,14 @@ async def list_records(entity: str, request: Request, member: dict = Depends(cur
     e = ENTITIES[entity]
     for k, v in q.items():
         if k.startswith("f_") and v != "" and re.fullmatch(r"[a-z_]{2,40}", k[2:]) and not BLOCKED_FILTER.search(k[2:]):
-            flt[k[2:]] = (v == "true") if v in ("true", "false") else v
+            if v in ("true", "false"):
+                flt[k[2:]] = v == "true"
+            elif re.fullmatch(r"-?\d+(\.\d+)?", v):
+                flt[k[2:]] = {"$in": [v, float(v), int(float(v))] if float(v).is_integer() else [v, float(v)]}
+            else:
+                flt[k[2:]] = v
     df = q.get("date_field") or "created_at"
-    if (q.get("date_from") or q.get("date_to")) and re.fullmatch(r"[a-z_]{2,40}", df) and (df in DATE_FIELDS or df.endswith(("_date", "_at", "_on", "_until"))):
+    if (q.get("date_from") or q.get("date_to")) and re.fullmatch(r"[a-z_]{2,40}", df) and (df in DATE_FIELDS or df in {"until", "from"} or df.endswith(("_date", "_at", "_on", "_until", "_from"))):
         rng = {}
         if q.get("date_from"):
             rng["$gte"] = q["date_from"]
@@ -398,13 +403,15 @@ async def org_patch(body: dict = Body(...), member: dict = Depends(require_role(
         raise HTTPException(422, "Approval thresholds must be valid non-negative numbers (discount ≤ 100%)")
     for k in PRINT_FLAGS:
         if k in changes:
-            changes[k] = bool(changes[k])
+            changes[k] = changes[k] not in (False, 0, "false", "False", "0", "", None, "no")
     if changes.get("bank_ifsc"):
         changes["bank_ifsc"] = str(changes["bank_ifsc"]).strip().upper()
         if not re.fullmatch(r"[A-Z]{4}0[A-Z0-9]{6}", changes["bank_ifsc"]):
             raise HTTPException(422, "IFSC format is invalid (e.g. HDFC0001234)")
-    if changes.get("bank_account_number") and not re.fullmatch(r"[0-9]{6,18}", re.sub(r"\s", "", str(changes["bank_account_number"]))):
-        raise HTTPException(422, "Bank account number must be 6-18 digits")
+    if changes.get("bank_account_number"):
+        changes["bank_account_number"] = re.sub(r"\s", "", str(changes["bank_account_number"]))
+        if not re.fullmatch(r"[0-9]{6,18}", changes["bank_account_number"]):
+            raise HTTPException(422, "Bank account number must be 6-18 digits")
     if changes.get("signature_file_id") and not await db.files.find_one({"id": changes["signature_file_id"], "tenant_id": tenant(), "content_type": {"$regex": "^image/"}}):
         raise HTTPException(422, "Signature must be an uploaded image")
     for k in ("theme_primary", "theme_sidebar"):

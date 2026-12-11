@@ -17,7 +17,7 @@ const SECTIONS = [
   { title: "Invoice print & bank details", fields: [{ key: "bank_account_name", label: "Beneficiary name" }, { key: "bank_name", label: "Bank name" },
     { key: "bank_account_number", label: "Account number" }, { key: "bank_ifsc", label: "IFSC" }, { key: "bank_branch", label: "Branch" }, { key: "upi_id", label: "UPI ID (optional)" },
     { key: "signatory_name", label: "Authorised signatory name" }, { key: "signatory_designation", label: "Signatory designation" },
-    { key: "signature_file_id", type: "file", label: "Signature / stamp image (optional)" }, { key: "invoice_terms", type: "textarea", label: "Terms printed on invoices" },
+    { key: "signature_file_id", type: "file", accept: "image/png,image/jpeg", label: "Signature / stamp image (PNG/JPG, optional — upload a new one to replace)" }, { key: "invoice_terms", type: "textarea", label: "Terms printed on invoices" },
     { key: "invoice_show_logo", type: "checkbox", label: "Print company logo" }, { key: "invoice_show_ship_to", type: "checkbox", label: "Show ship-to address" },
     { key: "invoice_show_discount", type: "checkbox", label: "Show discount column" }, { key: "invoice_show_bank", type: "checkbox", label: "Print bank details" },
     { key: "invoice_show_signatory", type: "checkbox", label: "Print 'For company' & authorised signatory" }] },

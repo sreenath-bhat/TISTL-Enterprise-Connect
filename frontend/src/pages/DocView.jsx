@@ -107,12 +107,13 @@ export default function DocView({ entity, rec, reload }) {
           <div className="space-y-1 text-sm sm:text-right">
             <p><span className="text-slate-400">Date </span>{fdate(rec.date)}</p>
             {rec.due_date && <p><span className="text-slate-400">Due </span>{fdate(rec.due_date)}</p>}
-            {rec.customer_po_number && <p data-testid="doc-po-number"><span className="text-slate-400">Customer PO </span>{rec.customer_po_number}{rec.customer_po_date ? ` · ${fdate(rec.customer_po_date)}` : ""}</p>}
+            {rec.customer_po_number && <p data-testid="doc-po-number" className="break-all"><span className="text-slate-400">Customer PO </span>{rec.customer_po_number}</p>}
+            {rec.customer_po_number && rec.customer_po_date && <p className="whitespace-nowrap"><span className="text-slate-400">PO date </span>{fdate(rec.customer_po_date)}</p>}
             {rec.valid_until && <p><span className="text-slate-400">Valid until </span>{fdate(rec.valid_until)}</p>}
-            {rec.balance !== undefined && ["invoices", "bills"].includes(entity) && <p className="font-num font-semibold" data-testid="doc-balance">Outstanding {inr(rec.balance)}</p>}
+            {rec.balance !== undefined && ["invoices", "bills"].includes(entity) && <p className="no-print font-num font-semibold" data-testid="doc-balance">Outstanding {inr(rec.balance)}</p>}
           </div>
         </div>
-        <DataTable testid="doc-lines-table" rows={rec.lines} columns={[{ key: "description", label: "Item" }, { key: "hsn", label: "HSN/SAC", mono: true },
+        <DataTable testid="doc-lines-table" rows={isInv && org.invoice_show_discount === false ? rec.lines.map((l) => ({ ...l, rate: l.qty ? l.taxable / l.qty : l.rate })) : rec.lines} columns={[{ key: "description", label: "Item" }, { key: "hsn", label: "HSN/SAC", mono: true },
           { key: "qty", type: "num" }, ...(entity === "purchase_orders" ? [{ key: "received_qty", label: "Received", type: "num" }] : []), { key: "rate", type: "inr" },
           ...(isInv && org.invoice_show_discount === false ? [] : [{ key: "discount_pct", label: "Disc %", type: "num" }]), { key: "taxable", type: "inr" }, { key: "gst_rate", label: "GST %", type: "num" }, { key: "tax", label: "GST", type: "inr" }, { key: "amount", type: "inr" }]} />
         <Totals t={rec} intra={rec.supply_type === "intra"} />

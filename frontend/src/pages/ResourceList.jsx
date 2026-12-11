@@ -80,7 +80,7 @@ export default function ResourceList({ entityOverride }) {
             <select key={f.key} value={filters[f.key] || ""} onChange={(e) => { setFilters({ ...filters, [f.key]: e.target.value }); setPage(0); }} data-testid={`filter-${f.key}`}
               className="h-8 rounded-md border border-slate-200 bg-white px-2 text-xs">
               <option value="">{f.label || label(f.key)}: all</option>
-              {f.options.filter(Boolean).map((o) => <option key={o} value={o}>{label(o)}</option>)}
+              {f.options.filter(Boolean).map((o) => <option key={o} value={o}>{f.label || label(f.key)}: {label(String(o))}</option>)}
             </select>
           ))}
           <span className="ml-1 text-slate-400">{label(dateCol)}</span>

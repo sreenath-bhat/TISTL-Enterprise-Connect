@@ -13,6 +13,7 @@ import { label } from "@/lib/format";
 import { ErrorNote, Loading } from "@/components/common/ui";
 
 const ICONS = { crm: Briefcase, finance: Landmark, inventory: Boxes, projects: FolderKanban, support: Headphones, hr: UserRound, work: LayoutGrid, facilities: Building2 };
+const titleCase = (t) => t.replace(/(^|[\s/(-])([a-z])/g, (m, p, c) => p + c.toUpperCase());
 const SPECIAL = { inbox: ["/app/inbox", "My inbox"], compliance: ["/app/compliance", "Compliance calendar"], bank_rec: ["/app/finance/bank", "Bank reconciliation"], stock: ["/app/inventory/stock", "Stock summary"], my_hr: ["/app/hr/me", "My HR"], org_chart: ["/app/hr/org-chart", "Org chart"], form16: ["/app/hr/form16", "Form 16"], gst_returns: ["/app/compliance/gst", "GST return drafts"], my_visits: ["/app/field", "My field visits"], id_card_design: ["/app/hr/id-card-design", "ID card design"], route_map: ["/app/field/map", "Technician day map"], gate: ["/app/gate", "Gate desk"] };
 export const pathFor = (entity, id) => (id ? `/app/${entity}/${id}` : `/app/${entity}`);
 
@@ -76,7 +77,7 @@ function Sidebar({ onNavigate }) {
               <div className="space-y-0.5">
                 {g.items.map((e) => (
                   <NavItem key={e} to={SPECIAL[e]?.[0] || pathFor(e)} testid={`nav-${e}`} onClick={onNavigate}>
-                    {SPECIAL[e]?.[1] || RESOURCES[e].title}
+                    {titleCase(SPECIAL[e]?.[1] || RESOURCES[e].title)}
                   </NavItem>
                 ))}
               </div>

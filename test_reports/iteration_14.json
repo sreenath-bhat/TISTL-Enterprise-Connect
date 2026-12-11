@@ -1,0 +1,44 @@
+{
+  "summary": "Iteration 14: tested invoice PO number & ship-to, the invoice print layout (logo, TAX INVOICE title, bill-to/ship-to, amount in words, bank details, terms, 'For <company>' signatory, signature image), the Invoice print & bank settings with their 5 print checkboxes, and generic list sort and filters, on both backend and UI. New backend file tests/test_iteration14_invoice_print_filters.py: 27 of 29 pass. The 2 failures are real bugs. UI checked with Playwright as admin and member: invoice editor create and edit; invoice view and print media; SO editor panel; Settings validation toasts and checkbox toggles (each part hides when unticked and returns when ticked); sort and filters on accounts, contacts, items, employees, equipment, resources, ledger_accounts, invoices, vendors, leave_requests, timesheets and tasks. Most things work. Bugs found: (1) the items GST-rate filter never matches anything; (2) PATCH /organization treats the string 'false' as true for print flags; (3) the editor may reload the document after it opens, so a value typed in the first second can be lost; (4) the date filter on approval_delegations is silently ignored.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/v1/items?f_gst_rate=18", "issue": "f_ filter values are always compared as strings, but items.gst_rate is stored as an int. f_gst_rate=18 returns 0 rows when 5 items have 18%, so the UI 'filter-gst_rate' select on /app/items always shows 'No records match'. Only select field with numeric options (checked across all RESOURCES). Fix: cast numeric-looking values, e.g. {'$in': [v, int(v)/float(v)]}, or use the field type from the config."},
+      {"endpoint": "PATCH /api/organization", "issue": "Print flags use bool(changes[k]), so the JSON string 'false' (or '0') saves as True. The UI sends real booleans, so the UI works; API clients would get it wrong. Treat 'false'/'0'/'' as False."},
+      {"endpoint": "GET /api/v1/approval_delegations (date range)", "issue": "The UI sends date_field=until (the first date column). The backend accepts only DATE_FIELDS or names ending in _date/_at/_on/_until, so 'until' is rejected and the date range is silently ignored. Add 'until' to DATE_FIELDS."},
+      {"endpoint": "PATCH /api/organization bank_account_number", "issue": "Spaces are removed only for the check; the number is stored with its spaces ('5020 0098 7654') and printed that way. Store the cleaned value."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "DocEditor edit mode", "issue": "The useEffect with deps [api, entity, id, orgState] re-fetches the document 3-4 times after the editor opens. Each fetch calls setDoc and overwrites unsaved edits. First run: PO number typed right after the fields appeared was lost, and the saved invoice kept the old PO (an 'update' was recorded with no change). It worked when we waited 3 s before typing. Fix: load the doc once per id (deps [entity, id]) or don't overwrite once the user has edited.", "selector": "[data-testid=doc-po-number]", "priority": "MEDIUM"},
+      {"component": "Items list filter", "issue": "filter-gst_rate always returns an empty list (root cause is the backend type mismatch above)", "selector": "[data-testid=filter-gst_rate]", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Settings > Invoice print & bank details", "issues": ["The signature file input accepts .pdf/.doc/.xls etc. Choosing a PDF uploads it and only then fails with 422. Use accept='image/*'.", "No preview of the current signature and no way to remove it (only Branding has preview/remove for the logo)."]},
+      {"screen": "List filter bar", "issues": ["After a value is picked, the select shows only the value (e.g. 'Low') and loses the field label ('Priority: all'), so it's unclear what is being filtered.", "The date range uses the browser's native date input, not the shadcn calendar.", "Ascending sort puts null values ('—') first, e.g. vendors without a number. Mongo string sort is also case-sensitive."]},
+      {"screen": "Invoice view/print", "issues": ["The Customer PO value wraps onto 2 lines in the right meta column ('TEST_PO-UI-14-EDIT · 05 / Dec 2026'). Consider whitespace-nowrap or a separate PO date line.", "'Outstanding ₹…' prints on the tax invoice, including drafts. Consider no-print for it.", "When the discount column is hidden but lines have discounts, Rate × Qty ≠ Taxable on the printout. Maybe show a note or the net rate."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iteration14_invoice_print_filters.py", "/app/test_reports/pytest/iter14.xml"],
+  "action_items": [
+    "Fix numeric f_ filters (items gst_rate): cast to number or match both string and number",
+    "PATCH /organization: parse print flags so that 'false'/'0' mean False",
+    "Add 'until' to DATE_FIELDS (approval_delegations date filter)",
+    "DocEditor: stop re-fetching the doc on api/orgState identity changes, which overwrites edits typed right after opening",
+    "Store bank_account_number with spaces removed; set the signature input to accept='image/*' and add preview/remove for the signature"
+  ],
+  "critical_code_review_comments": [
+    "server.py LIST_FILTERS is defined but never used. Any field matching [a-z_]{2,40} that isn't caught by BLOCKED_FILTER can be filtered with f_. Scope stays in $and and tenant is blocked, so this narrows results only, but filtering on other non-public fields could reveal their values. Either restrict to LIST_FILTERS + select fields per entity, or delete LIST_FILTERS.",
+    "BLOCKED_FILTER is a blocklist. Any new sensitive field (e.g. dob, personal_email, phone) is filterable by default. An allowlist per entity would be safer.",
+    "Settings save PATCHes the whole org object back. A null or empty discount_approval_threshold or po_approval_threshold in the org would make float() fail with a 422 and block every settings save."
+  ],
+  "updated_files": ["/app/backend/tests/test_iteration14_invoice_print_filters.py"],
+  "success_rate": {"backend": "93% (27/29 in the iteration-14 suite; the 2 failures are real bugs)", "frontend": "~92% (all requested flows work except the items GST filter and the editor overwrite race)"},
+  "seed_data_creation": "Created TEST_ accounts, invoices and SOs (backend suite, removed by id in its teardown), plus TEST_UI Customer i14 and 2 UI draft invoices INV-00342/00343 (deleted by id). Uploaded a logo PNG (Branding) and a signature PNG. The signature was unset afterwards. The logo_file_id was later found absent, most likely removed by the regression run of the earlier branding tests. All invoice print flags were restored to ON. Bank and IFSC values were restored by the test fixture.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Settings route is /app/admin/settings. Field testids are settings-<key with dashes>-input (e.g. settings-invoice-show-logo-input, settings-bank-ifsc-input, settings-signature-file-id-input), not settings-<key>. Branding: /app/admin/branding, logo-file-input. Clerk tickets are single-use: regenerate with scripts/clerk_tokens.py --ticket before each browser run. sales role cannot create sales_orders (inventory module), so use admin. Full regression with xdist or one process shows event-loop failures in the *_unit files, which pass when run per file. iteration6 email tests fail because Resend returns 429 rate_limited (artefact of repeated runs). Run suites per file with -n 0.",
+  "rca of the issue": "Items GST filter: list_records sets flt[field] = v (a string) for f_ params, while items.gst_rate is stored as an int, so Mongo equality never matches. Editor lost edit: useFetch/useEffect in DocEditor depends on the `api` object, which is re-created (useMemo on getToken) while Clerk settles. Every re-run calls setDoc with server data and wipes local edits."
+}
