@@ -20,7 +20,7 @@ export default function ActionBar({ entity, record, actions = [], onDone, extraF
 
   const run = async (a, body = {}, fromDialog = false) => {
     try {
-      const payload = transform[a.name] ? transform[a.name](body) : body;
+      const payload = transform[a.name] ? transform[a.name](body) : a.transform ? a.transform(body) : body;
       if (runOverride) {
         await runOverride(payload);
         onDone?.();

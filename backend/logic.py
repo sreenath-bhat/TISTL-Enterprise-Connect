@@ -476,27 +476,43 @@ async def po_receive(d, b, m):
     if not wh:
         fail(422, "Choose a warehouse")
     qtys = b.get("quantities") or {}
+    rejects = b.get("rejected") or {}
     lines = d["lines"]
     got = False
+    log = []
     for i, l in enumerate(lines):
-        q = float(qtys.get(str(i), 0) or 0)
-        pending = l["qty"] - float(l.get("received_qty") or 0)
+        try:
+            q, rej = float(qtys.get(str(i), 0) or 0), float(rejects.get(str(i), 0) or 0)
+        except (TypeError, ValueError):
+            fail(422, f"Line {i + 1}: quantities must be numbers")
+        pending = r2(l["qty"] - accepted_qty(l))
         if q < 0 or q > pending + 1e-9:
-            fail(422, f"Line {i + 1}: receive between 0 and {pending}")
-        if q and l.get("item_id"):
-            await move_stock(l["item_id"], wh, q, "purchase_receipt", d["number"], m, l["rate"])
+            fail(422, f"Line {i + 1}: receive between 0 and {pending:g}")
+        if rej < 0 or rej > q + 1e-9:
+            fail(422, f"Line {i + 1}: rejected quantity cannot exceed the quantity received now")
+        if q - rej > 0 and l.get("item_id"):
+            await move_stock(l["item_id"], wh, q - rej, "purchase_receipt", d["number"], m, l["rate"])
+        l["accepted_qty"] = r2(accepted_qty(l) + q - rej)
         l["received_qty"] = r2(float(l.get("received_qty") or 0) + q)
+        l["rejected_qty"] = r2(float(l.get("rejected_qty") or 0) + rej)
+        if q:
+            log.append({"line": i, "received": q, "accepted": r2(q - rej), "rejected": rej})
         got = got or q > 0
     if not got:
         fail(422, "Enter a quantity to receive")
-    full = all(l["received_qty"] >= l["qty"] for l in lines)
-    return await save("purchase_orders", d, m, "receive", {"lines": lines, "warehouse_id": wh, "status": "received" if full else "partially_received"})
+    full = all(l["accepted_qty"] >= l["qty"] for l in lines)
+    receipts = [*d.get("receipts", []), {"at": now(), "by": m.get("name", ""), "warehouse_id": wh, "lines": log, "inspection_note": (b.get("inspection_note") or "").strip()}]
+    return await save("purchase_orders", d, m, "receive", {"lines": lines, "warehouse_id": wh, "receipts": receipts, "status": "received" if full else "partially_received"})
+
+
+def accepted_qty(l):
+    return float(l["accepted_qty"]) if l.get("accepted_qty") is not None else float(l.get("received_qty") or 0) - float(l.get("rejected_qty") or 0)
 
 
 async def po_bill(d, b, m):
     if d["status"] not in {"received", "partially_received"}:
         fail(409, "Receive goods before billing")
-    lines = [{**l, "qty": r2(float(l.get("received_qty") or 0) - float(l.get("billed_qty") or 0))} for l in d["lines"]]
+    lines = [{**l, "qty": r2(accepted_qty(l) - float(l.get("billed_qty") or 0))} for l in d["lines"]]
     lines = [l for l in lines if l["qty"] > 0]
     if not lines:
         fail(409, "All received quantity is already billed")

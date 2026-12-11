@@ -16,7 +16,15 @@ log = logging.getLogger(__name__)
 ALL = set(ROLES)
 ADMIN_FIN = {"admin", "finance"}
 APPROVABLE = {"quotes", "purchase_orders", "expense_claims", "job_requisitions", "contracts", "credit_notes"}
-RECURRENCE = {"none": None, "daily": 1, "weekly": 7, "monthly": 30}
+RECURRENCE = {"none": None, "daily": 1, "weekly": 7, "monthly": "month"}
+
+
+def next_due(due, step):
+    if step != "month":
+        return due + timedelta(days=step)
+    import calendar
+    y, mth = (due.year + 1, 1) if due.month == 12 else (due.year, due.month + 1)
+    return due.replace(year=y, month=mth, day=min(due.day, calendar.monthrange(y, mth)[1]))
 SSO_PROVIDERS = {"google", "microsoft", "okta", "saml"}
 PUBLIC_DOMAINS = {"gmail.com", "googlemail.com", "yahoo.com", "yahoo.co.in", "outlook.com", "hotmail.com", "live.com", "msn.com", "icloud.com", "me.com",
                   "aol.com", "proton.me", "protonmail.com", "rediffmail.com", "zoho.com", "zohomail.in", "gmx.com", "yandex.com", "mail.com"}
@@ -57,6 +65,15 @@ async def prepare_work(entity, doc, member, creating):
             fail(422, "A task cannot depend on itself")
         if deps and await db.tasks.count_documents({"tenant_id": tenant(), "id": {"$in": deps}}) != len(set(deps)):
             fail(422, "A dependency task was not found")
+        if deps and doc.get("id"):
+            seen, frontier = set(), list(deps)
+            while frontier:
+                rows = await db.tasks.find({"tenant_id": tenant(), "id": {"$in": frontier}}, {"_id": 0, "id": 1, "depends_on": 1}).to_list(500)
+                seen |= set(frontier)
+                nxt = {x for r in rows for x in (r.get("depends_on") or [])}
+                if doc["id"] in nxt:
+                    fail(422, "These dependencies would create a loop (a task would end up waiting on itself)")
+                frontier = list(nxt - seen)
         doc["depends_on"] = deps
         if doc.get("parent_id"):
             doc["parent_title"] = (await get_doc("tasks", doc["parent_id"]))["title"]
@@ -110,12 +127,19 @@ async def after_task_done(t, m):
     days = RECURRENCE.get(t.get("recurrence") or "none")
     if not days or t.get("next_task_id"):
         return
+    claim = await db.tasks.update_one({"id": t["id"], "tenant_id": tenant(), "next_task_id": None}, {"$set": {"next_task_id": "__pending__"}})
+    if not claim.modified_count:
+        return
     due = date.fromisoformat(t["due_date"]) if t.get("due_date") else date.today()
     active = t.get("assignee_id") and await db.users.find_one({"user_id": t["assignee_id"], "tenant_id": tenant(), "status": {"$ne": "revoked"}}, {"_id": 1})
-    nxt = await insert("tasks", {k: t.get(k) for k in ("title", "description", "priority", "project_id", "recurrence", "team")}
-                       | {"assignee_id": t["assignee_id"] if active else m["user_id"]}
-                       | {"due_date": (due + timedelta(days=days)).isoformat(), "checklist": [{"text": c["text"], "done": False} for c in t.get("checklist", [])],
-                          "recurs_from": t["id"]}, m)
+    try:
+        nxt = await insert("tasks", {k: t.get(k) for k in ("title", "description", "priority", "project_id", "recurrence", "team")}
+                           | {"assignee_id": t["assignee_id"] if active else m["user_id"]}
+                           | {"due_date": next_due(due, days).isoformat(), "checklist": [{"text": c["text"], "done": False} for c in t.get("checklist", [])],
+                              "recurs_from": t["id"], "occurrence_key": f"{t['id']}:{next_due(due, days).isoformat()}"}, m)
+    except Exception:
+        await db.tasks.update_one({"id": t["id"], "next_task_id": "__pending__"}, {"$set": {"next_task_id": None}})
+        raise
     await db.tasks.update_one({"id": t["id"]}, {"$set": {"next_task_id": nxt["id"]}})
     t["next_task_id"] = nxt["id"]
 

@@ -219,11 +219,17 @@ async def payroll_finalize(d, b, m):
         fail(409, "Payroll already finalised")
     if not d.get("employees"):
         fail(422, "No payslips in this run")
-    d = await save("payroll_runs", d, m, "finalize", {"status": "finalized", "finalized_by": m.get("name", "")})
+    claim = await db.payroll_runs.update_one({"id": d["id"], "tenant_id": tenant(), "status": "draft", "version": d["version"]}, {"$set": {"status": "finalizing"}})
+    if not claim.modified_count:
+        fail(409, "Payroll run was changed or is already being finalised; reload")
     y, mo = map(int, d["month"].split("-"))
-    j = await post_journal(f"{d['month']}-{calendar.monthrange(y, mo)[1]:02d}", f"Payroll {d['month']}",
-                           [("5200", d["gross"], 0), ("2200", 0, d["net"]), ("2300", 0, d["deductions"])], d["number"], "payroll", m)
-    await db.payroll_runs.update_one({"id": d["id"]}, {"$set": {"journal_id": j["id"]}})
+    try:
+        j = await post_journal(f"{d['month']}-{calendar.monthrange(y, mo)[1]:02d}", f"Payroll {d['month']}",
+                               [("5200", d["gross"], 0), ("2200", 0, d["net"]), ("2300", 0, d["deductions"])], d["number"], "payroll", m)
+    except Exception:
+        await db.payroll_runs.update_one({"id": d["id"], "status": "finalizing"}, {"$set": {"status": "draft"}})
+        raise
+    d = await save("payroll_runs", {**d, "status": "finalizing"}, m, "finalize", {"status": "finalized", "finalized_by": m.get("name", ""), "journal_id": j["id"]})
     await db.payslips.update_many({"run_id": d["id"]}, {"$set": {"status": "final"}})
     return d
 
@@ -237,22 +243,34 @@ ACTIONS.update({
 })
 
 
+MAX_SHIFT_HOURS = 16
+
+
 async def clock(member, kind):
     if not has_module(member, "hr") and member["role"] not in SELF:
         fail(403, "Not allowed")
     emp = await own_employee(member)
     t = datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)
     day, hhmm = t.date().isoformat(), t.strftime("%H:%M")
-    rec = await db.attendance.find_one({"tenant_id": tenant(), "employee_id": emp["id"], "date": day}, {"_id": 0})
+    yday = (t.date() - timedelta(days=1)).isoformat()
+    open_rec = await db.attendance.find_one({"tenant_id": tenant(), "employee_id": emp["id"], "date": {"$in": [day, yday]}, "check_in": {"$nin": [None, ""]},
+                                             "check_out": {"$in": [None, ""]}, "status": {"$ne": "exception"}}, {"_id": 0}, sort=[("date", -1)])
+    started = datetime.fromisoformat(f"{open_rec['date']}T{open_rec['check_in']}") if open_rec else None
+    naive = t.replace(tzinfo=None)
+    if open_rec and (naive - started) > timedelta(hours=MAX_SHIFT_HOURS):
+        await save("attendance", open_rec, member, "missed_checkout", {"status": "exception", "exception": "Missed check-out — needs regularisation"})
+        open_rec = None
     if kind == "in":
-        if rec:
+        if open_rec:
+            fail(409, "You are still checked in from " + ("today" if open_rec["date"] == day else "yesterday's shift") + " — check out first")
+        if await db.attendance.find_one({"tenant_id": tenant(), "employee_id": emp["id"], "date": day}, {"_id": 1}):
             fail(409, "Already checked in today")
         return await insert("attendance", {"employee_id": emp["id"], "date": day, "check_in": hhmm, "mode": "web"}, member)
-    if not rec or rec.get("check_out"):
-        fail(409, "Check in first" if not rec else "Already checked out today")
-    h1, m1 = map(int, rec["check_in"].split(":"))
-    hours = r2(max(0, (t.hour * 60 + t.minute - h1 * 60 - m1) / 60))
-    return await save("attendance", rec, member, "check_out", {"check_out": hhmm, "hours": hours, "status": "present" if hours >= 4 else "half_day"})
+    if not open_rec:
+        fail(409, "Check in first")
+    hours = r2(max(0, (naive - started).total_seconds() / 3600))
+    return await save("attendance", open_rec, member, "check_out", {"check_out": hhmm, "check_out_date": day, "overnight": open_rec["date"] != day, "hours": hours,
+                                                                 "status": "present" if hours >= 4 else "half_day"})
 
 
 async def bootstrap_tenant(member):

@@ -32,6 +32,9 @@ import RouteMap from "@/pages/RouteMap";
 import Gate from "@/pages/Gate";
 import VendorPortal from "@/pages/VendorPortal";
 import MyCard from "@/pages/MyCard";
+import PublicVisit from "@/pages/reception/PublicVisit";
+import ReceptionDesk from "@/pages/reception/ReceptionDesk";
+import { Kiosk, VerifyVisit, VisitorPassPrint } from "@/pages/reception/PassPrint";
 import MyVisits from "@/pages/MyVisits";
 import IdCardDesign from "@/pages/IdCardDesign";
 import { IdCardPrint, VerifyId } from "@/pages/IdCardPrint";
@@ -87,6 +90,11 @@ function App() {
             <Route path="/verify/id/:token" element={<VerifyId />} />
             <Route path="/vendor-onboarding/:token" element={<VendorPortal />} />
             <Route path="/print/id-card/:id" element={<Protected><IdCardPrint /></Protected>} />
+            <Route path="/print/visitor-pass/:id" element={<Protected><VisitorPassPrint /></Protected>} />
+            <Route path="/reception/kiosk" element={<Protected><Kiosk /></Protected>} />
+            <Route path="/visit/invite/:token" element={<PublicVisit />} />
+            <Route path="/visit/:siteToken" element={<PublicVisit />} />
+            <Route path="/verify/visit/:token" element={<VerifyVisit />} />
             <Route path="/app" element={<Protected><AppShell /></Protected>}>
               <Route index element={<Dashboard />} />
               <Route path="approvals" element={<Approvals />} />
@@ -100,6 +108,7 @@ function App() {
               <Route path="field" element={<MyVisits />} />
               <Route path="field/map" element={<RouteMap />} />
               <Route path="gate" element={<Gate />} />
+              <Route path="reception" element={<ReceptionDesk />} />
               <Route path="hr/id-card-design" element={<IdCardDesign />} />
               <Route path="reports" element={<ReportCatalog />} />
               <Route path="reports/:rid" element={<ReportView />} />

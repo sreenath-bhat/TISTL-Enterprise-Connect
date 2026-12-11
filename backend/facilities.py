@@ -194,7 +194,7 @@ async def vis_in(d, b, m):
 
 async def vis_out(d, b, m):
     _fac(m)
-    if d["status"] != "checked_in":
+    if d["status"] != "checked_in" and not (d["status"] == "expired" and d.get("checked_in_at") and not d.get("checked_out_at")):
         fail(409, "Visitor is not checked in")
     open_mat = await db.material_passes.count_documents({"tenant_id": tenant(), "visitor_id": d["id"], "returnable": True, "status": {"$in": ["issued", "partially_returned", "overdue"]}})
     return await save("visitors", d, m, "check_out", {"status": "checked_out", "checked_out_at": now(), "gate_out": b.get("gate", ""), "materials_outstanding": open_mat})
@@ -410,7 +410,8 @@ ACTIONS.update({
 async def gate_lookup(code: str, member: dict = Depends(current_member)):
     access("visitors", member)
     _fac(member)
-    v = await db.visitors.find_one({"tenant_id": tenant(), "pass_code": code.strip().upper()}, {"_id": 0})
+    c = code.strip()
+    v = await db.visitors.find_one({"tenant_id": tenant(), "$or": [{"pass_code": c.upper()}, {"pass_number": c.upper()}, {"qr_token": c}]}, {"_id": 0, "reg_hash": 0, "invite_hash": 0})
     if not v:
         fail(404, "No visitor pass with this code")
     v["window_open"] = v["valid_from"][:16] <= ist_now() <= v["valid_until"][:16]
@@ -445,6 +446,10 @@ async def facilities_daily():
         await db.maintenance_plans.update_one({"id": p["id"], "next_due": due}, {"$set": {"next_due": nd, "last_generated": due}})
     res = await db.visitors.update_many({"status": {"$in": ["approved", "pass_issued", "pending_approval"]}, "valid_until": {"$lt": ist_now()}}, {"$set": {"status": "expired"}})
     n["passes_expired"] = res.modified_count
+    res = await db.visitors.update_many({"status": "checked_in", "valid_until": {"$lt": ist_now()}}, {"$set": {"status": "expired", "overstayed": True, "expired_at": now()}})
+    n["passes_expired"] += res.modified_count
+    from reception import purge_photos
+    n["photos_purged"] = await purge_photos()
     res = await db.material_passes.update_many({"returnable": True, "status": {"$in": ["issued", "partially_returned"]}, "return_due": {"$lt": today()}}, {"$set": {"status": "overdue"}})
     n["materials_overdue"] = res.modified_count
     soon = (ist_today() + timedelta(days=15)).isoformat()

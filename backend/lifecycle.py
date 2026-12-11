@@ -82,9 +82,11 @@ async def match_bill(bill: dict) -> dict:
             issues.append(f"{name}: not on {po['number']}")
             continue
         billed = sum(float(x["qty"]) for o in others for x in o["lines"] if x.get("item_id") == pl.get("item_id") and x.get("description") == pl.get("description"))
-        received = float(pl.get("received_qty") or 0)
+        from logic import accepted_qty
+        received = accepted_qty(pl)
         if float(bl["qty"]) + billed > received + 0.001:
-            issues.append(f"{name}: billing {bl['qty']} but only {r2(received - billed)} received and unbilled")
+            issues.append(f"{name}: billing {bl['qty']} but only {r2(received - billed)} accepted after inspection and unbilled"
+                          + (f" ({pl.get('rejected_qty'):g} rejected)" if pl.get("rejected_qty") else ""))
         if pl.get("rate") and abs(float(bl["rate"]) - float(pl["rate"])) / float(pl["rate"]) * 100 > tol:
             issues.append(f"{name}: rate ₹{bl['rate']} differs from PO ₹{pl['rate']} by more than {tol}%")
     return {"status": "exception" if issues else "matched", "issues": issues, "po_number": po["number"], "checked_at": now()}

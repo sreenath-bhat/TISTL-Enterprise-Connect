@@ -45,6 +45,7 @@ import vendor_portal  # noqa: E402
 import einvoice  # noqa: E402
 import facilities  # noqa: E402
 import logistics  # noqa: E402,F401
+import reception  # noqa: E402
 from logic import (access, can_read, entity_or_404, ACTIONS, ENTITIES, FILTERS, PROTECTED, apply_decision, fail, get_doc, insert, move_stock, prepare,  # noqa: E402
                    record_payment, roles_for, save)
 import reports  # noqa: E402
@@ -88,6 +89,9 @@ async def add_facilities_module():
 
 
 def redact(entity: str, doc, member: dict):
+    if isinstance(doc, dict):
+        for k in [k for k in doc if k.endswith("_hash")]:
+            doc.pop(k)
     if entity == "tickets" and member["role"] == "member" and isinstance(doc, dict):
         doc["thread"] = [x for x in doc.get("thread", []) if not x.get("internal")]
         if "_history" in doc:
@@ -250,7 +254,7 @@ async def list_approvals(status: str = "pending", member: dict = Depends(current
         flt["$or"] = [{"approver_role": {"$in": list(roles)}}, {"requested_by": member["user_id"]}]
     items = await db.approvals.find(flt, {"_id": 0}).sort("created_at", -1).to_list(200)
     for a in items:
-        a["can_decide"] = a["status"] == "pending" and (member["role"] == "admin" or (a["approver_role"] in roles and a["requested_by"] != member["user_id"])) \
+        a["can_decide"] = a["status"] == "pending" and (a["requested_by"] != member["user_id"] and (member["role"] == "admin" or a["approver_role"] in roles)) \
             and not any(st.get("by_id") == member["user_id"] and st.get("decision") == "approve" for st in a.get("steps") or [])
     return items
 
@@ -271,7 +275,7 @@ async def decide(aid: str, decision: str, body: Decision, member: dict = Depends
     if member["role"] != "admin" and ap["approver_role"] not in roles:
         await audit(member, f"approval_{decision}", ap["entity"], ap["record_id"], "denied", "denied")
         raise HTTPException(403, "You are not an approver for this request")
-    if ap["requested_by"] == member["user_id"] and member["role"] != "admin":
+    if ap["requested_by"] == member["user_id"]:
         raise HTTPException(403, "You cannot approve your own request")
     if ap["status"] != "pending":
         raise HTTPException(409, "Already decided")
@@ -502,6 +506,7 @@ app.include_router(field_route.router)
 app.include_router(vendor_portal.router)
 app.include_router(einvoice.router)
 app.include_router(facilities.router)
+app.include_router(reception.router)
 app.include_router(api)
 app.include_router(clerk_router)
 app.add_middleware(CORSMiddleware, allow_credentials=False, allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),

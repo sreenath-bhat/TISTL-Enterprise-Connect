@@ -54,8 +54,9 @@ export default function DocView({ entity, rec, reload }) {
   const { me } = useApi();
   const pays = useFetch(["invoices", "bills"].includes(entity) ? `/v1/payments?${entity === "invoices" ? "invoice_id" : "bill_id"}=${rec.id}` : null, [rec.version]);
   const canEdit = me.permissions[entity]?.write && EDITABLE[entity].includes(rec.status);
-  const receiveFields = rec.lines?.map((l, i) => ({ key: String(i), type: "number", label: `${l.sku || l.description} — pending ${l.qty - (l.received_qty || 0)}`,
-    default: l.qty - (l.received_qty || 0) }));
+  const acc = (l) => l.accepted_qty ?? (l.received_qty || 0) - (l.rejected_qty || 0);
+  const receiveFields = rec.lines?.flatMap((l, i) => [{ key: String(i), type: "number", label: `${l.sku || l.description} — received now (pending ${l.qty - acc(l)})`, default: l.qty - acc(l) },
+    { key: `rej_${i}`, type: "number", label: `${l.sku || l.description} — rejected at inspection`, default: 0 }]).concat([{ key: "inspection_note", label: "Inspection note" }]);
   const extra = { fulfill: rec.warehouse_id ? undefined : wh, accept: wh.map((f) => ({ ...f, required: false, label: "Ship-from warehouse (optional)" })),
     receive: [...(rec.warehouse_id ? [] : wh), ...(receiveFields || [])] };
   const party = rec.account_name || rec.vendor_name;
@@ -70,7 +71,9 @@ export default function DocView({ entity, rec, reload }) {
         <div className="no-print flex flex-wrap gap-2">
           <ActionBar entity={entity} record={rec} actions={ACTIONS[entity]} onDone={reload}
             extraFields={Object.fromEntries(Object.entries(extra).filter(([, v]) => v))} transform={{ receive: (b) => {
-              const { warehouse_id, ...q } = b; return { warehouse_id, quantities: q };
+              const { warehouse_id, inspection_note, ...q } = b;
+              const pick = (rej) => Object.fromEntries(Object.entries(q).filter(([k]) => k.startsWith("rej_") === rej).map(([k, v]) => [k.replace("rej_", ""), v]));
+              return { warehouse_id, inspection_note, quantities: pick(false), rejected: pick(true) };
             } }} />
           <PaymentButton entity={entity} rec={rec} reload={reload} />
           {canEdit && <Button size="sm" variant="outline" data-testid="doc-edit-button" onClick={() => nav(`/app/${entity}/${rec.id}/edit`)}><Pencil className="mr-1.5 h-4 w-4" />Edit</Button>}
