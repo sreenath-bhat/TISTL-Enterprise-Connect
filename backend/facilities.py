@@ -88,6 +88,10 @@ async def prepare_facilities(entity, doc, member, creating):
             doc["location_name"] = (await get_doc("locations", doc["location_id"])).get("name", "")
         if creating and doc["host_id"] == member["user_id"]:
             doc.update(status="approved", approved_by=member.get("name", ""), approved_at=now())
+        elif creating and doc.get("status") == "pending_approval" and member["role"] not in {"visitor", "system"} and not str(member["user_id"]).startswith("visitor-"):
+            from core import get_org
+            if ((await get_org()).get("reception") or {}).get("host_approval", "none") in {"none", "walk_ins"}:
+                doc.update(status="approved", approved_by="Site policy (pre-registered)", approved_at=now())
     elif entity == "material_passes":
         doc["qty"] = _num(doc["qty"], "Quantity")
         if doc["qty"] <= 0:

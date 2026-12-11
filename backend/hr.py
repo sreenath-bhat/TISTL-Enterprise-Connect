@@ -253,6 +253,10 @@ async def clock(member, kind):
     t = datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)
     day, hhmm = t.date().isoformat(), t.strftime("%H:%M")
     yday = (t.date() - timedelta(days=1)).isoformat()
+    week = (t.date() - timedelta(days=7)).isoformat()
+    for stale in await db.attendance.find({"tenant_id": tenant(), "employee_id": emp["id"], "date": {"$gte": week, "$lt": yday}, "check_in": {"$nin": [None, ""]},
+                                           "check_out": {"$in": [None, ""]}, "status": {"$ne": "exception"}}, {"_id": 0}).to_list(10):
+        await save("attendance", stale, member, "missed_checkout", {"status": "exception", "exception": "Missed check-out — needs regularisation"})
     open_rec = await db.attendance.find_one({"tenant_id": tenant(), "employee_id": emp["id"], "date": {"$in": [day, yday]}, "check_in": {"$nin": [None, ""]},
                                              "check_out": {"$in": [None, ""]}, "status": {"$ne": "exception"}}, {"_id": 0}, sort=[("date", -1)])
     started = datetime.fromisoformat(f"{open_rec['date']}T{open_rec['check_in']}") if open_rec else None
@@ -263,7 +267,7 @@ async def clock(member, kind):
     if kind == "in":
         if open_rec:
             fail(409, "You are still checked in from " + ("today" if open_rec["date"] == day else "yesterday's shift") + " — check out first")
-        if await db.attendance.find_one({"tenant_id": tenant(), "employee_id": emp["id"], "date": day}, {"_id": 1}):
+        if await db.attendance.find_one({"tenant_id": tenant(), "employee_id": emp["id"], "date": day, "status": {"$ne": "exception"}}, {"_id": 1}):
             fail(409, "Already checked in today")
         return await insert("attendance", {"employee_id": emp["id"], "date": day, "check_in": hhmm, "mode": "web"}, member)
     if not open_rec:

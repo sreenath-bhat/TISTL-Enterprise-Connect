@@ -232,7 +232,12 @@ class TestVisitors:
         assert c["member"].post("/v1/visitors", {**base, "host_id": "user_nope"}).status_code == 422
         own = mk(c["member"], "visitors", {**base, "host_id": mem})
         assert own["status"] == "approved"
-        v = mk(c["sales"], "visitors", {**base, "host_id": ops})
+        assert mk(c["sales"], "visitors", {**base, "host_id": ops})["status"] == "approved"
+        assert c["admin"].s.put(BASE + "/reception/settings", json={"host_approval": "all"}, timeout=30).status_code == 200
+        try:
+            v = mk(c["sales"], "visitors", {**base, "host_id": ops})
+        finally:
+            c["admin"].s.put(BASE + "/reception/settings", json={"host_approval": "none"}, timeout=30)
         assert v["status"] == "pending_approval"
         assert act(c["member"], "visitors", v["id"], "approve").status_code in (403, 404)
         assert act(c["operations"], "visitors", v["id"], "issue_pass").status_code == 409

@@ -9,7 +9,7 @@ import { RegisterFlow } from "@/pages/reception/PublicVisit";
 import { errMsg, useApi } from "@/lib/api";
 import { logoUrl } from "@/lib/theme";
 
-const when = (v) => (v ? new Date(v.length === 16 ? v : v).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
+const when = (v) => (v ? new Date(v.length === 16 ? `${v}:00+05:30` : v).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
 const SIZES = { badge: { width: "54mm", minHeight: "86mm" }, thermal: { width: "102mm", minHeight: "76mm" }, a4: { width: "180mm", minHeight: "120mm" } };
 
 export function usePhoto(api, id, has) {

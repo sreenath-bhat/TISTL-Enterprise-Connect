@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import axios from "axios";
 import { CheckCircle2, UserRound } from "lucide-react";
-import { Toaster, toast } from "sonner";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import SelfieCamera from "@/components/reception/SelfieCamera";
 import { errMsg } from "@/lib/api";
@@ -77,7 +77,6 @@ export function RegisterFlow({ site, invite, kiosk = false, onReset }) {
   if (!info) return <p className="p-10 text-center text-sm text-slate-500">Loading…</p>;
   return (
     <div className="mx-auto w-full max-w-lg space-y-6 p-5" data-testid="register-flow">
-      <Toaster richColors position="top-center" />
       <header className="flex items-center gap-3">
         {info.logo_file_id ? <img src={logoUrl(info.logo_file_id)} alt="" className="h-10 max-w-[140px] object-contain" /> : <UserRound className="h-8 w-8 text-yellow-500" />}
         <div><p className="text-xs font-semibold uppercase tracking-widest text-yellow-600">Visitor registration</p><h1 className="text-xl font-bold text-slate-900" data-testid="reg-site">{info.site_name}</h1></div>

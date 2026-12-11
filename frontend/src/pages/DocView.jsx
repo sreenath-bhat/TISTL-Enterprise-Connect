@@ -29,7 +29,7 @@ const ACTIONS = {
     { name: "cancel", label: "Cancel order", danger: true, when: (r) => r.status === "confirmed" && !r.invoice_id, prompt: { key: "reason", label: "Cancellation reason" } }],
   purchase_orders: [{ name: "submit", label: "Submit for approval", primary: true, when: (r) => ["draft", "rejected"].includes(r.status) },
     { name: "receive", label: "Goods receipt", primary: true, when: (r) => ["approved", "partially_received"].includes(r.status) },
-    { name: "bill", label: "Create vendor bill", when: (r) => ["received", "partially_received"].includes(r.status) && r.lines.some((l) => (l.received_qty || 0) > (l.billed_qty || 0)) }],
+    { name: "bill", label: "Create vendor bill", when: (r) => ["received", "partially_received"].includes(r.status) && r.lines.some((l) => (l.accepted_qty ?? (l.received_qty || 0) - (l.rejected_qty || 0)) > (l.billed_qty || 0)) }],
   invoices: [{ name: "post", label: "Post to ledger", primary: true, when: (r) => r.status === "draft", confirm: "Posting is final: the invoice becomes immutable and a journal is created." }],
   bills: [{ name: "check_match", label: "Check 3-way match", when: (r) => r.status === "draft" && r.purchase_order_id },
     { name: "post", label: "Post to ledger", primary: true, when: (r) => r.status === "draft" && r.match?.status !== "exception", confirm: "Posting is final and creates an Accounts Payable journal. Bills from a PO are checked against the PO and goods receipt first." },
@@ -117,10 +117,21 @@ export default function DocView({ entity, rec, reload }) {
           </div>
         </div>
         <DataTable testid="doc-lines-table" rows={isInv && org.invoice_show_discount === false ? rec.lines.map((l) => ({ ...l, rate: l.qty ? l.taxable / l.qty : l.rate })) : rec.lines} columns={[{ key: "description", label: "Item" }, { key: "hsn", label: "HSN/SAC", mono: true },
-          { key: "qty", type: "num" }, ...(entity === "purchase_orders" ? [{ key: "received_qty", label: "Received", type: "num" }] : []), { key: "rate", type: "inr" },
+          { key: "qty", type: "num" }, ...(entity === "purchase_orders" ? [{ key: "received_qty", label: "Received", type: "num" }, { key: "accepted_qty", label: "Accepted", type: "num" }, { key: "rejected_qty", label: "Rejected", type: "num" }] : []), { key: "rate", type: "inr" },
           ...(isInv && org.invoice_show_discount === false ? [] : [{ key: "discount_pct", label: "Disc %", type: "num" }]), { key: "taxable", type: "inr" }, { key: "gst_rate", label: "GST %", type: "num" }, { key: "tax", label: "GST", type: "inr" }, { key: "amount", type: "inr" }]} />
         <Totals t={rec} intra={rec.supply_type === "intra"} />
         {rec.notes && <p className="border-t border-slate-100 p-5 text-sm text-slate-600">{rec.notes}</p>}
+        {rec.receipts?.length > 0 && (
+          <div className="border-t border-slate-100 p-5 text-sm" data-testid="po-receipts">
+            <p className="mb-2 font-medium text-slate-800">Goods receipts</p>
+            {rec.receipts.map((g, i) => (
+              <p key={i} className="text-slate-600" data-testid={`po-receipt-${i}`}>
+                {new Date(g.at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} · {g.by} · {g.lines.map((l) => `line ${l.line + 1}: ${l.received} received, ${l.accepted} accepted, ${l.rejected} rejected`).join("; ")}
+                {g.inspection_note && ` — ${g.inspection_note}`}
+              </p>
+            ))}
+          </div>
+        )}
         {entity === "invoices" && <IrnPrint rec={rec} />}
         {isInv && <InvoiceFooter rec={rec} org={org} />}
       </Panel>

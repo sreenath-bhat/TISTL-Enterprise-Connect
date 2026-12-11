@@ -19,12 +19,12 @@ APPROVABLE = {"quotes", "purchase_orders", "expense_claims", "job_requisitions",
 RECURRENCE = {"none": None, "daily": 1, "weekly": 7, "monthly": "month"}
 
 
-def next_due(due, step):
+def next_due(due, step, anchor=None):
     if step != "month":
         return due + timedelta(days=step)
     import calendar
     y, mth = (due.year + 1, 1) if due.month == 12 else (due.year, due.month + 1)
-    return due.replace(year=y, month=mth, day=min(due.day, calendar.monthrange(y, mth)[1]))
+    return due.replace(year=y, month=mth, day=min(anchor or due.day, calendar.monthrange(y, mth)[1]))
 SSO_PROVIDERS = {"google", "microsoft", "okta", "saml"}
 PUBLIC_DOMAINS = {"gmail.com", "googlemail.com", "yahoo.com", "yahoo.co.in", "outlook.com", "hotmail.com", "live.com", "msn.com", "icloud.com", "me.com",
                   "aol.com", "proton.me", "protonmail.com", "rediffmail.com", "zoho.com", "zohomail.in", "gmx.com", "yandex.com", "mail.com"}
@@ -132,11 +132,13 @@ async def after_task_done(t, m):
         return
     due = date.fromisoformat(t["due_date"]) if t.get("due_date") else date.today()
     active = t.get("assignee_id") and await db.users.find_one({"user_id": t["assignee_id"], "tenant_id": tenant(), "status": {"$ne": "revoked"}}, {"_id": 1})
+    anchor = int(t.get("recurrence_anchor_day") or due.day)
+    nd = next_due(due, days, anchor)
     try:
         nxt = await insert("tasks", {k: t.get(k) for k in ("title", "description", "priority", "project_id", "recurrence", "team")}
                            | {"assignee_id": t["assignee_id"] if active else m["user_id"]}
-                           | {"due_date": next_due(due, days).isoformat(), "checklist": [{"text": c["text"], "done": False} for c in t.get("checklist", [])],
-                              "recurs_from": t["id"], "occurrence_key": f"{t['id']}:{next_due(due, days).isoformat()}"}, m)
+                           | {"due_date": nd.isoformat(), "checklist": [{"text": c["text"], "done": False} for c in t.get("checklist", [])], "recurrence_anchor_day": anchor,
+                              "recurs_from": t["id"], "occurrence_key": f"{t['id']}:{nd.isoformat()}"}, m)
     except Exception:
         await db.tasks.update_one({"id": t["id"], "next_task_id": "__pending__"}, {"$set": {"next_task_id": None}})
         raise

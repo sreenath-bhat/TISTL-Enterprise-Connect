@@ -154,8 +154,8 @@ async def hosts(token: str, q: str = ""):
         return []
     rx = {"$regex": re.escape(q.strip()), "$options": "i"}
     users = await db.users.find({"tenant_id": tenant(), "status": {"$ne": "revoked"}, "name": rx}, {"_id": 0, "user_id": 1, "name": 1, "email": 1}).to_list(8)
-    deps = {e["employee_email"]: e.get("department_name", "") for e in await db.employees.find(
-        {"tenant_id": tenant(), "employee_email": {"$in": [u.get("email", "").lower() for u in users]}}, {"_id": 0, "employee_email": 1, "department_name": 1}).to_list(8)}
+    deps = {e["email"].lower(): e.get("department_name", "") for e in await db.employees.find(
+        {"tenant_id": tenant(), "email": {"$in": [u.get("email", "").lower() for u in users]}}, {"_id": 0, "email": 1, "department_name": 1}).to_list(8)}
     return [{"user_id": u["user_id"], "name": u.get("name", ""), "department": deps.get((u.get("email") or "").lower(), "")} for u in users]
 
 
@@ -278,12 +278,15 @@ async def verify_checkin(d, b, m):
         fail(422, "Record only the last 4 characters of the ID")
     hours = min(24, max(1, int(b.get("valid_hours") or s["pass_validity_hours"])))
     start = datetime.now(IST)
-    pass_no = f"VP-{start.strftime('%y%m%d')}-{(await db.counters.find_one_and_update({'_id': f'{tenant()}:VP:{start.date()}'}, {'$inc': {'seq': 1}}, upsert=True, return_document=True))['seq']:04d}"
-    return await save("visitors", d, m, "verify_checkin", {
+    d = await save("visitors", d, m, "verify_checkin", {
         "status": "checked_in", "checked_in_at": now(), "verified_by": m.get("name", ""), "verified_at": now(), "id_type": b.get("id_type") or d.get("id_type"),
         "id_last4": last4 or d.get("id_last4"), "photo_skipped_reason": d.get("photo_skipped_reason") or b.get("no_photo_reason"), "visual_id_check": bool(b.get("visual_id_check")),
-        "pass_number": pass_no, "qr_token": secrets.token_urlsafe(16), "permitted_areas": (b.get("permitted_areas") or s["permitted_areas"]).strip()[:200],
+        "qr_token": secrets.token_urlsafe(16), "permitted_areas": (b.get("permitted_areas") or s["permitted_areas"]).strip()[:200],
         "valid_until": (start + timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M"), "print_count": 0})
+    seq = (await db.counters.find_one_and_update({"_id": f"{tenant()}:VP:{start.date()}"}, {"$inc": {"seq": 1}}, upsert=True, return_document=True))["seq"]
+    d["pass_number"] = f"VP-{start.strftime('%y%m%d')}-{seq:04d}"
+    await db.visitors.update_one({"id": d["id"]}, {"$set": {"pass_number": d["pass_number"]}})
+    return d
 
 
 async def send_invite(d, b, m):
@@ -316,7 +319,7 @@ ACTIONS.update({("visitors", "verify_checkin"): verify_checkin, ("visitors", "se
 async def pass_data(v):
     s = await settings()
     org = await get_org()
-    emp = await db.employees.find_one({"tenant_id": tenant(), "employee_email": (v.get("host_email") or "~").lower()}, {"_id": 0, "department_name": 1})
+    emp = await db.employees.find_one({"tenant_id": tenant(), "email": {"$regex": f"^{re.escape(v.get('host_email') or '~')}$", "$options": "i"}}, {"_id": 0, "department_name": 1})
     return {"id": v["id"], "pass_number": v.get("pass_number"), "reference": v["number"], "visitor_name": v["visitor_name"], "company": v.get("company", ""),
             "host_name": v.get("host_name", ""), "host_department": (emp or {}).get("department_name", ""), "purpose": v.get("purpose", ""),
             "visit_date": (v.get("checked_in_at") or "")[:10], "checked_in_at": v.get("checked_in_at"), "valid_until": v["valid_until"], "permitted_areas": v.get("permitted_areas", ""),
