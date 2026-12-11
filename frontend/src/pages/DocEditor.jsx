@@ -9,6 +9,7 @@ import { GST_RATES, RESOURCES, STATES } from "@/config/resources";
 import { errMsg, useApi } from "@/lib/api";
 import { inr } from "@/lib/format";
 
+const SHIP = ["invoices", "sales_orders"];
 const PARTY = { quotes: "accounts", sales_orders: "accounts", invoices: "accounts", purchase_orders: "vendors", bills: "vendors" };
 const blank = { item_id: "", description: "", hsn: "", qty: 1, rate: 0, discount_pct: 0, gst_rate: 18 };
 
@@ -81,6 +82,7 @@ export default function DocEditor() {
     setBusy(true);
     const body = { [partyKey]: doc[partyKey], place_of_supply: doc.place_of_supply, date: doc.date, due_date: doc.due_date, valid_until: doc.valid_until,
       warehouse_id: doc.warehouse_id, notes: doc.notes, vendor_ref: doc.vendor_ref,
+      ...(SHIP.includes(entity) ? Object.fromEntries(["customer_po_number", "customer_po_date", "ship_to_name", "ship_to_address", "ship_to_gstin", "ship_to_state"].map((k) => [k, doc[k] || ""])) : {}),
       lines: doc.lines.map((l) => ({ ...l, qty: Number(l.qty), rate: Number(l.rate), discount_pct: Number(l.discount_pct || 0), gst_rate: Number(l.gst_rate) })) };
     try {
       const r = id ? await api.patch(`/v1/${entity}/${id}`, { ...body, version: doc.version }) : await api.post(`/v1/${entity}`, body);
@@ -99,6 +101,19 @@ export default function DocEditor() {
         <Button type="button" variant="outline" onClick={() => nav(-1)} data-testid="doc-cancel-button">Cancel</Button>
         <Button type="submit" disabled={busy} className="bg-yellow-400 text-slate-900 hover:bg-yellow-300" data-testid="doc-save-button">{busy ? "Saving…" : "Save draft"}</Button>
       </PageHeader>
+      {SHIP.includes(entity) && (
+        <Panel title="Customer PO & ship-to">
+          <div className="grid gap-4 p-4 sm:grid-cols-2 lg:grid-cols-4 sm:p-5">
+            <label className="space-y-1.5"><span className="text-xs font-medium text-slate-600">Customer PO no.</span><input data-testid="doc-po-number" className={inputCls} {...f("customer_po_number")} /></label>
+            <label className="space-y-1.5"><span className="text-xs font-medium text-slate-600">PO date</span><input data-testid="doc-po-date" type="date" className={inputCls} {...f("customer_po_date")} /></label>
+            <label className="space-y-1.5"><span className="text-xs font-medium text-slate-600">Ship-to name (blank = same as bill-to)</span><input data-testid="doc-ship-name" className={inputCls} {...f("ship_to_name")} /></label>
+            <label className="space-y-1.5"><span className="text-xs font-medium text-slate-600">Ship-to GSTIN</span><input data-testid="doc-ship-gstin" className={inputCls} {...f("ship_to_gstin")} /></label>
+            <label className="space-y-1.5 lg:col-span-3"><span className="text-xs font-medium text-slate-600">Ship-to address</span><input data-testid="doc-ship-address" className={inputCls} {...f("ship_to_address")} /></label>
+            <label className="space-y-1.5"><span className="text-xs font-medium text-slate-600">Ship-to state</span>
+              <select data-testid="doc-ship-state" className={inputCls} {...f("ship_to_state")}><option value="">—</option>{STATES.map((s) => <option key={s}>{s}</option>)}</select></label>
+          </div>
+        </Panel>
+      )}
       <Panel title="Header">
         <div className="grid gap-4 p-4 sm:grid-cols-2 lg:grid-cols-4 sm:p-5">
           <label className="space-y-1.5 lg:col-span-2"><span className="text-xs font-medium text-slate-600">{party === "accounts" ? "Customer" : "Vendor"} *</span>

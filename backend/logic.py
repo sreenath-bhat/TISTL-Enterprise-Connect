@@ -444,7 +444,8 @@ async def so_cancel(d, b, m):
 async def so_invoice(d, b, m):
     if d.get("invoice_id"):
         fail(409, "Invoice already created for this order")
-    inv = await insert("invoices", {k: d.get(k) for k in ("account_id", "place_of_supply")} |
+    inv = await insert("invoices", {k: d.get(k) for k in ("account_id", "place_of_supply", "customer_po_number", "customer_po_date", "ship_to_name",
+                                                         "ship_to_address", "ship_to_gstin", "ship_to_state")} |
                        {"lines": d["lines"], "sales_order_id": d["id"], "reference": d["number"], "due_date": _due(30)}, m)
     return await save("sales_orders", d, m, "invoice", {"invoice_id": inv["id"], "status": "invoiced" if d["status"] == "fulfilled" else d["status"]})
 

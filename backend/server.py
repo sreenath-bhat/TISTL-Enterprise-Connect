@@ -114,6 +114,15 @@ async def me(member: dict = Depends(current_member)):
     return {"user": member, "modules": modules, "permissions": perms, "organization": org, "employee": emp}
 
 
+BLOCKED_FILTER = re.compile(r"(^|_)(salary|ctc|pan|aadhaar|bank|token|password|secret|notes?|internal|hash|tenant|ifsc|uan|esic|basic|gross|net|pay|earnings|deductions)(_|$)|account_number")
+LIST_FILTERS = {"category", "type", "priority", "resource_type", "vehicle_type", "wo_type", "direction", "doc_type", "role", "source", "stage", "industry", "city",
+                "state", "vendor_type", "gst_registration", "leave_type", "department_name", "designation", "employment_type", "returnable", "chargeable",
+                "requires_approval", "billable", "fuel_type", "msme_type", "account_name", "vendor_name", "technician_name", "host_name", "party_type", "kind",
+                "account_type", "code", "method", "mode", "location_name", "warehouse_name", "assignee_name", "owner_name", "frequency"}
+DATE_FIELDS = {"created_at", "date", "due_date", "scheduled_at", "start_at", "valid_from", "planned_start", "issued_on", "return_due", "next_due", "start_date",
+               "end_date", "expiry_date", "renewal_date", "period"}
+
+
 @api.get("/v1/{entity}")
 async def list_records(entity: str, request: Request, member: dict = Depends(current_member)):
     scope = access(entity, member)
@@ -123,6 +132,18 @@ async def list_records(entity: str, request: Request, member: dict = Depends(cur
         flt["status"] = {"$in": q["status"].split(",")}
     for f in FILTERS & q.keys():
         flt[f] = (q[f] == "true") if f == "billable" else q[f]
+    e = ENTITIES[entity]
+    for k, v in q.items():
+        if k.startswith("f_") and v != "" and re.fullmatch(r"[a-z_]{2,40}", k[2:]) and not BLOCKED_FILTER.search(k[2:]):
+            flt[k[2:]] = (v == "true") if v in ("true", "false") else v
+    df = q.get("date_field") or "created_at"
+    if (q.get("date_from") or q.get("date_to")) and re.fullmatch(r"[a-z_]{2,40}", df) and (df in DATE_FIELDS or df.endswith(("_date", "_at", "_on", "_until"))):
+        rng = {}
+        if q.get("date_from"):
+            rng["$gte"] = q["date_from"]
+        if q.get("date_to"):
+            rng["$lte"] = q["date_to"] + ("T23:59:59.999999+99:99" if df.endswith("_at") or len(q["date_to"]) == 10 else "")
+        flt[df] = rng
     if q.get("q"):
         rx = {"$regex": re.escape(q["q"]), "$options": "i"}
         flt["$or"] = [{f: rx} for f in ENTITIES[entity].get("search", ["name"])]
@@ -356,9 +377,11 @@ async def org_get(member: dict = Depends(current_member)):
     return await get_org()
 
 
+PRINT_FLAGS = ("invoice_show_logo", "invoice_show_ship_to", "invoice_show_discount", "invoice_show_bank", "invoice_show_signatory")
 ORG_FIELDS = {"name", "legal_name", "gstin", "pan", "state", "address", "city", "timezone", "currency", "fiscal_start", "books_locked_until",
               "discount_approval_threshold", "po_approval_threshold", "tan", "brand_color", "logo_url", "branches",
-              "theme_primary", "theme_sidebar", "logo_file_id", "expense_limits"}
+              "theme_primary", "theme_sidebar", "logo_file_id", "expense_limits", "bank_account_name", "bank_name", "bank_account_number", "bank_ifsc",
+              "bank_branch", "upi_id", "signatory_name", "signatory_designation", "signature_file_id", "invoice_terms", *PRINT_FLAGS}
 
 
 @api.patch("/organization")
@@ -373,6 +396,17 @@ async def org_patch(body: dict = Body(...), member: dict = Depends(require_role(
                     raise ValueError
     except (TypeError, ValueError):
         raise HTTPException(422, "Approval thresholds must be valid non-negative numbers (discount ≤ 100%)")
+    for k in PRINT_FLAGS:
+        if k in changes:
+            changes[k] = bool(changes[k])
+    if changes.get("bank_ifsc"):
+        changes["bank_ifsc"] = str(changes["bank_ifsc"]).strip().upper()
+        if not re.fullmatch(r"[A-Z]{4}0[A-Z0-9]{6}", changes["bank_ifsc"]):
+            raise HTTPException(422, "IFSC format is invalid (e.g. HDFC0001234)")
+    if changes.get("bank_account_number") and not re.fullmatch(r"[0-9]{6,18}", re.sub(r"\s", "", str(changes["bank_account_number"]))):
+        raise HTTPException(422, "Bank account number must be 6-18 digits")
+    if changes.get("signature_file_id") and not await db.files.find_one({"id": changes["signature_file_id"], "tenant_id": tenant(), "content_type": {"$regex": "^image/"}}):
+        raise HTTPException(422, "Signature must be an uploaded image")
     for k in ("theme_primary", "theme_sidebar"):
         if changes.get(k) and not re.fullmatch(r"#[0-9A-Fa-f]{6}", changes[k]):
             raise HTTPException(422, "Colours must be 6-digit hex codes like #FACC15")

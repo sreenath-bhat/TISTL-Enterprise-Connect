@@ -6,6 +6,8 @@ import ActionBar from "@/components/common/ActionBar";
 import DataTable from "@/components/common/DataTable";
 import { PageHeader, Panel, StatusBadge } from "@/components/common/ui";
 import EInvoicePanel, { IrnPrint } from "@/components/finance/EInvoicePanel";
+import { BillTo, InvoiceFooter } from "@/components/finance/InvoiceSheet";
+import { logoUrl } from "@/lib/theme";
 import { ShipPanel } from "@/components/facilities/WorkOrderPanel";
 import { RESOURCES } from "@/config/resources";
 import { useApi, useFetch } from "@/lib/api";
@@ -57,6 +59,8 @@ export default function DocView({ entity, rec, reload }) {
   const extra = { fulfill: rec.warehouse_id ? undefined : wh, accept: wh.map((f) => ({ ...f, required: false, label: "Ship-from warehouse (optional)" })),
     receive: [...(rec.warehouse_id ? [] : wh), ...(receiveFields || [])] };
   const party = rec.account_name || rec.vendor_name;
+  const isInv = entity === "invoices";
+  const org = me.organization || {};
   const links = [["quote_id", "quotes", rec.quote_number || "Quote"], ["sales_order_id", "sales_orders", "Sales order"], ["invoice_id", "invoices", "Invoice"],
     ["bill_id", "bills", "Vendor bill"], ["purchase_order_id", "purchase_orders", "Purchase order"], ["deal_id", "deals", "Deal"], ["project_id", "projects", "Project"]].filter(([k]) => rec[k]);
   return (
@@ -81,31 +85,40 @@ export default function DocView({ entity, rec, reload }) {
       )}
       {entity === "invoices" && rec.credited > 0 && <p className="no-print text-sm text-slate-600" data-testid="invoice-credited">Credit notes applied: ₹{rec.credited.toLocaleString("en-IN")}</p>}
       <Panel className="print-area" testid="doc-sheet">
-        <div className="grid gap-6 border-b border-slate-100 p-5 sm:grid-cols-3 sm:p-6">
+        {isInv && (
+          <div className="flex items-center justify-between gap-4 border-b border-slate-100 px-5 py-4 sm:px-6">
+            {org.invoice_show_logo !== false && org.logo_file_id ? <img src={logoUrl(org.logo_file_id)} alt="" className="h-12 max-w-[200px] object-contain" data-testid="doc-logo" /> : <span />}
+            <p className="text-lg font-bold tracking-widest text-slate-900" data-testid="doc-title">TAX INVOICE</p>
+          </div>
+        )}
+        <div className={`grid gap-6 border-b border-slate-100 p-5 sm:p-6 ${isInv && org.invoice_show_ship_to !== false ? "sm:grid-cols-4" : "sm:grid-cols-3"}`}>
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">From</p>
-            <p className="mt-1 font-semibold text-slate-900">{me.organization?.name}</p>
+            <p className="mt-1 font-semibold text-slate-900">{isInv ? org.legal_name || org.name : org.name}</p>
             <p className="text-xs text-slate-500">{me.organization?.address}</p>
             <p className="font-num text-xs text-slate-500">GSTIN {me.organization?.gstin}</p>
           </div>
+          {isInv ? <BillTo rec={rec} org={org} /> : (
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">{rec.vendor_name ? "Vendor" : "Bill to"}</p>
             <p className="mt-1 font-semibold text-slate-900" data-testid="doc-party">{party}</p>
             <p className="text-xs text-slate-500">Place of supply: {rec.place_of_supply} ({rec.supply_type === "intra" ? "CGST+SGST" : "IGST"})</p>
-          </div>
+          </div>)}
           <div className="space-y-1 text-sm sm:text-right">
             <p><span className="text-slate-400">Date </span>{fdate(rec.date)}</p>
             {rec.due_date && <p><span className="text-slate-400">Due </span>{fdate(rec.due_date)}</p>}
+            {rec.customer_po_number && <p data-testid="doc-po-number"><span className="text-slate-400">Customer PO </span>{rec.customer_po_number}{rec.customer_po_date ? ` · ${fdate(rec.customer_po_date)}` : ""}</p>}
             {rec.valid_until && <p><span className="text-slate-400">Valid until </span>{fdate(rec.valid_until)}</p>}
             {rec.balance !== undefined && ["invoices", "bills"].includes(entity) && <p className="font-num font-semibold" data-testid="doc-balance">Outstanding {inr(rec.balance)}</p>}
           </div>
         </div>
         <DataTable testid="doc-lines-table" rows={rec.lines} columns={[{ key: "description", label: "Item" }, { key: "hsn", label: "HSN/SAC", mono: true },
           { key: "qty", type: "num" }, ...(entity === "purchase_orders" ? [{ key: "received_qty", label: "Received", type: "num" }] : []), { key: "rate", type: "inr" },
-          { key: "discount_pct", label: "Disc %", type: "num" }, { key: "taxable", type: "inr" }, { key: "gst_rate", label: "GST %", type: "num" }, { key: "tax", label: "GST", type: "inr" }, { key: "amount", type: "inr" }]} />
+          ...(isInv && org.invoice_show_discount === false ? [] : [{ key: "discount_pct", label: "Disc %", type: "num" }]), { key: "taxable", type: "inr" }, { key: "gst_rate", label: "GST %", type: "num" }, { key: "tax", label: "GST", type: "inr" }, { key: "amount", type: "inr" }]} />
         <Totals t={rec} intra={rec.supply_type === "intra"} />
         {rec.notes && <p className="border-t border-slate-100 p-5 text-sm text-slate-600">{rec.notes}</p>}
         {entity === "invoices" && <IrnPrint rec={rec} />}
+        {isInv && <InvoiceFooter rec={rec} org={org} />}
       </Panel>
       {entity === "invoices" && <EInvoicePanel rec={rec} reload={reload} />}
       {entity === "sales_orders" && <ShipPanel rec={rec} reload={reload} />}

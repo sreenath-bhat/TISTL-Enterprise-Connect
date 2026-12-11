@@ -261,7 +261,7 @@ async def download(fid: str, member: dict = Depends(current_member)):
             match = {"published.file_id": fid} if ent == "library_documents" and member["role"] not in {"admin", "hr"} else {"$or": [{"file_id": fid}, {"versions.file_id": fid}]}
             ok = bool(await db[ent].find_one({"tenant_id": tenant(), "$and": [match, access(ent, member)]}))
     org = await get_org()
-    if not ok and fid in {org.get("logo_file_id"), (org.get("id_card") or {}).get("template_file_id"), (org.get("id_card") or {}).get("back_file_id")}:
+    if not ok and fid in {org.get("signature_file_id"), org.get("logo_file_id"), (org.get("id_card") or {}).get("template_file_id"), (org.get("id_card") or {}).get("back_file_id")}:
         ok = True
     if not ok and can_read("vendor_documents", member):
         ok = bool(await db.vendor_documents.find_one({"tenant_id": tenant(), "file_id": fid}))
