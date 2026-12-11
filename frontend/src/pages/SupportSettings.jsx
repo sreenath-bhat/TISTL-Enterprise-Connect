@@ -12,7 +12,8 @@ export default function SupportSettings() {
   const { data, error } = useFetch("/support/settings");
   const users = useFetch(me.user.role === "admin" ? "/users" : null);
   const [s, setS] = useState(null);
-  useEffect(() => { if (data) setS({ ...data, holidays: data.holidays.join(", "), sup: data.supervisors.General || data.supervisors["*"] || "" }); }, [data]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (data && !s) setS({ ...data, holidays: data.holidays.join(", "), sup: data.supervisors.General || data.supervisors["*"] || "" }); }, [data]);
   if (error) return <ErrorNote text={error} />;
   if (!s) return <Loading />;
   const admin = me.user.role === "admin";

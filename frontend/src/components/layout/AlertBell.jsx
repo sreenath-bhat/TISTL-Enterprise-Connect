@@ -12,7 +12,8 @@ export default function AlertBell() {
   useEffect(() => {
     load();
     const t = setInterval(load, 30000);
-    return () => clearInterval(t);
+    window.addEventListener("alerts-changed", load);
+    return () => { clearInterval(t); window.removeEventListener("alerts-changed", load); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const read = (id) => api.post(`/alerts/${id}/read`).then(load).catch(() => {});

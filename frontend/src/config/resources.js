@@ -265,8 +265,8 @@ Object.assign(RESOURCES, {
     statuses: ["draft", "submitted", "finalized", "paid"],
     actions: [{ name: "submit", label: "Submit for approval", primary: true, roles: ["admin", "hr"], when: (r) => r.status === "draft", confirm: "Sends this run to finance for approval." },
       { name: "send_back", label: "Send back", roles: ["admin", "finance"], when: (r) => r.status === "submitted", prompt: { key: "reason", label: "What needs fixing?" } },
-      { name: "finalize", label: "Approve & post to ledger", primary: true, roles: ["admin", "finance"], when: (r) => r.status === "submitted", confirm: "Approving locks payslips and posts the salary journal. You cannot approve a run you prepared." },
-      { name: "release", label: "Release salary payment", primary: true, roles: ["admin", "finance"], when: (r) => r.status === "finalized", prompt: { key: "payment_reference", label: "Bank payment / batch reference", type: "text" } }],
+      { name: "finalize", label: "Approve & post to ledger", primary: true, roles: ["admin", "finance"], when: (r, me) => r.status === "submitted" && ![r.prepared_by_id, r.created_by].includes(me.user.user_id), confirm: "Approving locks payslips and posts the salary journal. You cannot approve a run you prepared." },
+      { name: "release", label: "Release salary payment", primary: true, roles: ["admin", "finance"], when: (r, me) => r.status === "finalized" && ![r.prepared_by_id, r.finalized_by_id, r.created_by].includes(me.user.user_id), prompt: { key: "payment_reference", label: "Bank payment / batch reference", type: "text" } }],
   },
   employee_exits: {
     title: "Employee Exits", module: "hr", singular: "Exit", panel: "exit",
@@ -458,10 +458,11 @@ Object.assign(RESOURCES, {
     actions: [{ name: "complete", label: "Mark complete", when: (r) => ["planned", "rework"].includes(r.status) },
       { name: "request_acceptance", label: "Ask customer to accept", manager: true, when: (r) => ["completed", "awaiting_acceptance"].includes(r.status),
         fields: [{ key: "email", label: "Customer email", required: true }, { key: "send_email", type: "checkbox", label: "Email the link now", default: true }],
-        transform: (b) => ({ ...b, origin: window.location.origin }) },
+        transform: (b) => ({ ...b, origin: window.location.origin }),
+        showResult: (d) => ({ title: "Customer acceptance link", text: d.acceptance_url, note: d.email_sent ? `Emailed to ${d.acceptance_email}. You can also share this link.` : "The link was not emailed — copy it and send it to the customer." }) },
       { name: "record_acceptance", label: "Record offline acceptance", manager: true, when: (r) => ["completed", "awaiting_acceptance"].includes(r.status),
         fields: [{ key: "signer_name", label: "Accepted by (customer name)", required: true }, { key: "note", label: "How (signed PDF, email, meeting)", required: true }] },
-      { name: "invoice", label: "Raise invoice", primary: true, when: (r) => ["completed", "accepted"].includes(r.status), confirm: "Creates a draft invoice for this milestone." }],
+      { name: "invoice", label: "Raise invoice", primary: true, when: (r) => r.status === "accepted" || (r.status === "completed" && !r.acceptance_required), confirm: "Creates a draft invoice for this milestone." }],
   },
 });
 

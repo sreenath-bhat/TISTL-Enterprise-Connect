@@ -134,3 +134,12 @@ Source: Flow Coverage Assessment (snapshot 629537c). Manufacturing and MyCafe ar
   - The camera needs HTTPS or the kiosk browser's camera permission.
   - Invite emails depend on Emergent email sending limits.
 - Next (Release B): remaining module gaps from the assessment (excluding manufacturing/MyCafe), each needing the same evidence.
+
+## Release B — Exit/F&F, payroll 3-step, project changes & acceptance, support SLA, arrival alerts (11 Dec 2026)
+- backend/release_b.py: alerts (/api/alerts), visitor_arrived (email + in-app alert on check-in), employee_exits (clearance items with owner roles, F&F prepare→approve→pay, 3 distinct people), payroll submit/send_back/release (approve = finalize by finance, not the preparer), project_changes (submit/approve/reject, budget/end-date change log), milestone request/record acceptance + public /api/public/milestone-acceptance/{token}, support settings (/api/support/settings: business-hours calendar, holidays, reopen window/policy, breach supervisor), ticket pause/resume/resolve/reopen/close; SLA cron skips paused tickets and alerts the supervisor.
+- Tickets: status is no longer patchable directly (actions only). Projects: customer_acceptance_required flag; invoices need acceptance when set.
+- Frontend: AlertBell, ExitPanel, MilestoneAccept (/accept/milestone/:token), SupportSettings (/app/support/settings), TicketDetail pause/resume/reopen/close, ProjectDetail scope-change panel, ActionBar showResult dialog.
+- Fixed: emailer._wrap call (host emails were failing silently).
+- Tests: tests/test_release_b.py (10 passed), regression 223 passed, testing report iteration_18 (all UI flows pass; 6 minor issues fixed).
+- Evidence report: scripts/evidence_report.py → frontend/public/reports/EC-Evidence-00573710f44b.docx
+- Next: workflow engine versions/simulation/quorum, multi-entity masters, reporting reconciliation, integration operations, departmental modules.

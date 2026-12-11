@@ -1,0 +1,48 @@
+{
+  "summary": "Release B UI testing (frontend only, API used just for setup). Covered across 6 roles with separate Playwright contexts: visitor arrival alert bell + inbox, payroll prepare/approve/release, employee exit clearance + F&F, project scope change + customer milestone acceptance, support calendar settings + ticket pause/resume/resolve/reopen/close. All 5 core flows work end to end and role gating is correct. Found 1 real bug: Support settings form discards edits. Also found 5 minor UX gaps.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "SupportSettings.jsx", "issue": "An edit made soon after the page loads is silently thrown away. Reproduced: fill ss-end='08:00' (the input shows 08:00), click Save. The PUT body sent end='18:00', the toast said 'Support calendar saved' and the field went back to 18:00. RCA: useEffect(() => setS(...data), [data]) rebuilds the form state every time useFetch reloads. useFetch reloads whenever the `api` client changes, and that client is memoised on Clerk getToken. So any refetch (token refresh, or the second fetch at mount) overwrites what the user typed. Fix: only initialise once, e.g. `if (data && !s) setS(...)`, or key the effect on a loaded flag. Check other pages that copy useFetch data into local form state the same way.", "selector": "[data-testid=ss-end], [data-testid=ss-save]", "priority": "HIGH"},
+      {"component": "Milestone detail (project_milestones request_acceptance action)", "issue": "With 'Email the link now' unchecked, the API returns acceptance_url (and email_sent=false), but the UI only shows the toast 'Ask customer to accept — done'. The link is never displayed or copyable, so the 'don't email' option is a dead end. Show acceptance_url with a copy button, and warn when email_sent is false.", "selector": "[data-testid=action-request_acceptance-form-submit]", "priority": "MEDIUM"},
+      {"component": "Milestone detail ActionBar", "issue": "For a project with customer_acceptance_required, 'Raise invoice' (action-invoice-button) still shows on a milestone that is only 'completed'. The backend correctly answers 409. The `when` should hide it while acceptance is pending (project.customer_acceptance_required && status==='completed').", "selector": "[data-testid=action-invoice-button]", "priority": "LOW"},
+      {"component": "ProjectDetail ScopeChanges 'Raise change'", "issue": "Opens /app/project_changes?project_id=<id>, but the Project select in the new scope-change form is not pre-filled, so the user has to pick the project again.", "selector": "[data-testid=project-scope-new]", "priority": "LOW"},
+      {"component": "AlertBell", "issue": "Clicking an alert in /app/inbox marks it read and removes it from the inbox, but the header bell count stays stale (5 instead of 4) until the 30 s poll or until the bell is opened.", "selector": "[data-testid=alert-bell-count]", "priority": "LOW"},
+      {"component": "Payroll run detail", "issue": "Finance, the approver, still sees 'Release salary payment' after approving. It errors correctly ('A different person must release payment than the preparer and approver'), but ExitPanel already hides such buttons by checking the preparer/approver ids; payroll could do the same.", "selector": "[data-testid=action-release-button]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "My Inbox", "issues": ["Visitor-arrival alerts carry a red 'ESCALATED' badge, which is misleading for an informational alert."]},
+      {"screen": "Exit F&F settlement panel", "issues": ["'Other deductions' shows '-₹0.00' (negative zero) when the value is 0.", "Clearance success toasts just say 'Clear' (from label(name)); a clearer message would be 'Clearance item marked done'."]}
+    ]
+  },
+  "passed_tests": [
+    "Alert bell: member sees unread 'TEST Arrive X (Acme) has arrived at reception' with the pass number, linking to /app/visitors/<id>. Clicking it navigates there and decrements the count (5->4). The inbox lists the alert and removes it once read. Clicking the item in the inbox navigates to the visitor and clears it.",
+    "Payroll 2016-05: HR creates the run and sees only Submit (Approve hidden while submitted). Finance sees Send back + Approve & post. After approval, finance gets an error when trying to release. Admin releases with reference UTR-IT18-001 -> status paid. DB shows 3 distinct prepared/finalized/released ids.",
+    "Employee exit: HR creates it via the form. Approve exit shows the Clearance panel with 5 items. Clear buttons by role: HR handover+id_card, Ops assets only, Finance finance only, Admin access (admin can clear all). Then HR prepares the settlement (net payable ₹2,04,152.19). Only finance sees approve; once approved, finance sees no pay button and admin pays with reference FNF-IT18 -> closed. The trail shows preparer, approver and payer.",
+    "Project form has the 'Customer must accept milestones before invoicing' checkbox (default checked). Milestone: Mark complete, then Ask customer to accept with email unchecked returns acceptance_url. The public /accept/milestone/<token> page loads; reject without a comment shows a validation message; accept shows ms-accept-done; reusing the link shows 'invalid or already used'. Afterwards only 'Raise invoice' shows.",
+    "Scope change: member creates and submits (no approve for the creator). Ops sees approve/reject and approves. The project's Scope changes panel shows the table row and change log 'budget 1,00,000 -> 1,15,000, due 31 Mar 2027 -> 10 Apr 2027 · approved by Operations Tester'.",
+    "Support settings: admin can edit and save, and the values persist after reload (holidays, days). Support sees the page read-only (inputs disabled, no Save). The sidebar link 'Support calendar' is present for both.",
+    "Ticket: Waiting on customer requires a reason (dialog stays open when empty), then shows status Pending, 'Paused — waiting on customer' and pause log 0. Resume SLA -> Open, with the pause log closed. Resolve, then Reopen with a reason -> reopen log 0 '(SLA continued)'. Resolve, then Close -> Closed."
+  ],
+  "test_report_links": ["/app/backend/tests/it18_ui_seed.py"],
+  "action_items": [
+    "Fix SupportSettings so the form state is initialised once and is not overwritten when useFetch refetches (HIGH; edits get lost while the toast says 'saved').",
+    "Show the milestone acceptance link (copy button) after 'Ask customer to accept', especially when email is unchecked or email_sent is false.",
+    "Hide 'Raise invoice' for completed milestones whose project requires customer acceptance.",
+    "Pre-fill project_id in the scope-change create form when opened with ?project_id=.",
+    "Refresh the AlertBell count when an alert is read from the inbox (shared context/event).",
+    "Optional: hide payroll Release from the preparer/approver; use a neutral badge for alerts in the inbox; avoid '-₹0.00'."
+  ],
+  "critical_code_review_comments": [
+    "SupportSettings: the useEffect([data]) reset pattern, together with useFetch depending on the `api` identity (memoised on Clerk getToken), causes silent loss of user input. Other pages that copy fetched data into editable local state are likely to have the same problem.",
+    "SupportSettings save sends the extra key `sup` and the holidays string. The backend tolerates both, but the payload should be clean.",
+    "The supervisor selector writes only the '*' key, so any per-queue supervisors set through the API are dropped on every UI save."
+  ],
+  "updated_files": ["/app/backend/tests/it18_ui_seed.py (new seed/cleanup helper)"],
+  "success_rate": {"backend": "not run (per request)", "frontend": "~88% (core flows 5/5 pass; 1 high + 5 low UI issues)"},
+  "seed_data_creation": "Via it18_ui_seed.py: 2 TEST visitors, a TEST employee + exit, a TEST project + milestone + PCR, a TEST ticket, payroll run 2016-05 (PR-00142) with payslips/journals. All deleted by id; journals deleted by our exit/run numbers. Reception settings restored to the original. Support settings restored to business_hours true, Mon-Sat, 09:00-18:00, holidays [], window 7, resume, supervisors {} (the org originally had no support block, i.e. defaults). Note: leftover TEST_it16_ab32b0 visitor alerts from a previous iteration are still in the member's alerts (not created by this run, left untouched).",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Sign-in tickets are single-use: run python3 /app/scripts/clerk_tokens.py --ticket before every browser run, and use browser.new_context() per role inside one script. Seed: cd /app/backend && python3 tests/it18_ui_seed.py seed|clean (/tmp/it18.json). To retest SupportSettings: log in as admin, fill ss-end immediately after ss-save appears, intercept the PUT and check that the body contains the edited value."
+}

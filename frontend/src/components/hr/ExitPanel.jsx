@@ -7,6 +7,7 @@ import { Panel } from "@/components/common/ui";
 import { errMsg, useApi } from "@/lib/api";
 import { fdatetime, inr, label } from "@/lib/format";
 
+const DONE = { clear: "Clearance item marked done", prepare_settlement: "Settlement calculated", approve_settlement: "Settlement approved", pay_settlement: "Payment released — exit closed" };
 const OWNER = { manager: ["admin", "hr"], operations: ["admin", "operations"], finance: ["admin", "finance"], hr: ["admin", "hr"], admin: ["admin"] };
 
 export default function ExitPanel({ rec, reload }) {
@@ -14,7 +15,7 @@ export default function ExitPanel({ rec, reload }) {
   const [dlg, setDlg] = useState(null);
   const role = me.user.role, email = (me.user.email || "").toLowerCase(), self = email === rec.employee_email;
   const act = async (name, body = {}) => {
-    try { await api.post(`/v1/employee_exits/${rec.id}/actions/${name}`, body); toast.success(label(name)); reload(); } catch (e) { toast.error(errMsg(e)); throw e; }
+    try { await api.post(`/v1/employee_exits/${rec.id}/actions/${name}`, body); toast.success(DONE[name] || label(name)); reload(); } catch (e) { toast.error(errMsg(e)); throw e; }
   };
   const can = (i) => !self && (OWNER[i.owner].includes(role) || (i.owner === "manager" && email === rec.manager_email));
   const s = rec.settlement;
@@ -43,7 +44,7 @@ export default function ExitPanel({ rec, reload }) {
           <dl className="grid grid-cols-2 gap-2 p-5 text-sm">
             {[["Salary for last month", s.salary_for_last_month], [`Leave encashment (${s.el_days_encashed} EL days)`, s.leave_encashment], [`Gratuity (${s.years_of_service} yrs)`, s.gratuity],
               ["Other earnings", s.other_earnings], [`Notice recovery (${rec.notice_shortfall_days} days short${s.notice_waived ? ", waived" : ""})`, -s.notice_recovery], ["Other deductions", -s.other_deductions]].map(([k, v]) => (
-              <div key={k} className="contents"><dt className="text-slate-500">{k}</dt><dd className="text-right font-mono">{inr(v)}</dd></div>))}
+              <div key={k} className="contents"><dt className="text-slate-500">{k}</dt><dd className="text-right font-mono">{inr(v || 0)}</dd></div>))}
             <dt className="border-t pt-2 font-semibold">Net payable</dt><dd className="border-t pt-2 text-right font-mono font-semibold" data-testid="exit-net-payable">{inr(s.net_payable)}</dd>
           </dl>
           <p className="px-5 pb-3 text-xs text-slate-500" data-testid="exit-settlement-trail">Prepared by {rec.prepared_by}{rec.settlement_approved_by && ` · approved by ${rec.settlement_approved_by}`}{rec.paid_by && ` · paid by ${rec.paid_by} (${rec.payment_reference})`}</p>

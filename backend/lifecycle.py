@@ -60,7 +60,7 @@ async def prepare_lifecycle(entity, doc, member, creating):
             fail(422, "Status must be active or inactive")
     if entity == "project_milestones":
         p = await get_doc("projects", doc["project_id"])
-        doc.update(project_name=p["name"], account_id=p.get("account_id"))
+        doc.update(project_name=p["name"], account_id=p.get("account_id"), acceptance_required=bool(p.get("customer_acceptance_required")))
         doc["amount"] = r2(doc["amount"])
         if doc["amount"] <= 0:
             fail(422, "Milestone amount must be more than zero")
