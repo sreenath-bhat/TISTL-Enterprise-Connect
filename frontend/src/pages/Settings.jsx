@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { EInvoiceSettings } from "@/components/finance/EInvoicePanel";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/common/FormDialog";
@@ -37,6 +38,7 @@ export default function Settings() {
           </div>
         </Panel>
       ))}
+      <EInvoiceSettings />
     </form>
   );
 }

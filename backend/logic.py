@@ -174,6 +174,10 @@ async def prepare(entity: str, doc: dict, member: dict, creating: bool):
     await prepare_field(entity, doc, member, creating)
     from vendor_onboarding import prepare_vendor
     await prepare_vendor(entity, doc, member, creating)
+    from facilities import prepare_facilities
+    await prepare_facilities(entity, doc, member, creating)
+    from logistics import prepare_logistics
+    await prepare_logistics(entity, doc, member, creating)
 
 
 async def _round_robin():
@@ -416,6 +420,8 @@ async def move_stock(item_id, warehouse_id, qty, mtype, reference, member, unit_
 async def so_fulfill(d, b, m):
     if d["status"] != "confirmed":
         fail(409, "Only confirmed orders can be fulfilled")
+    if any(l.get("shipped_qty") for l in d["lines"]) or await db.shipments.find_one({"tenant_id": tenant(), "sales_order_id": d["id"], "status": {"$ne": "cancelled"}}, {"_id": 1}):
+        fail(409, "This order is being shipped in parts — use Shipments for the rest")
     wh = b.get("warehouse_id") or d.get("warehouse_id")
     if not wh:
         fail(422, "Choose a warehouse")

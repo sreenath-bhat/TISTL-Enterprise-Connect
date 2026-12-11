@@ -27,7 +27,7 @@ RETIRED_ROLES = {}
 RANK = {r: len(ROLES) - i for i, r in enumerate(ROLES)}
 ENV = "live" if os.environ.get("CLERK_PUBLISHABLE_KEY", "").startswith("pk_live_") else "preview"
 IN_ENV = {"env": {"$in": [ENV, None]}}
-ALL_MODULES = ["crm", "finance", "inventory", "projects", "support", "hr"]
+ALL_MODULES = ["crm", "finance", "inventory", "projects", "support", "hr", "facilities"]
 
 MODULE_ACCESS = {
     "crm": {"admin", "sales"},
@@ -36,6 +36,7 @@ MODULE_ACCESS = {
     "projects": {"admin", "operations", "finance", "member"},
     "support": {"admin", "support"},
     "hr": {"admin", "hr"},
+    "facilities": {"admin", "operations"},
     "admin": {"admin"},
     "work": set(ROLES),
 }

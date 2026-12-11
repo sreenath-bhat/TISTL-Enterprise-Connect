@@ -8,7 +8,7 @@ import { STATES } from "@/config/resources";
 import { errMsg, useApi, useFetch } from "@/lib/api";
 import { fdate, inr, label } from "@/lib/format";
 
-const MODULES = ["crm", "finance", "inventory", "projects", "support", "hr"];
+const MODULES = ["crm", "finance", "inventory", "projects", "support", "hr", "facilities"];
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
 function PlanForm({ open, setOpen, plan, onSaved }) {
@@ -16,7 +16,7 @@ function PlanForm({ open, setOpen, plan, onSaved }) {
   const fields = [{ key: "name", required: true, label: "Plan name" }, { key: "description" },
     { key: "price_monthly", type: "number", required: true, label: "Monthly price (₹)" }, { key: "price_yearly", type: "number", required: true, label: "Yearly price (₹)" },
     { key: "max_users", type: "number", required: true, label: "Maximum users" },
-    ...MODULES.map((m) => ({ key: `m_${m}`, type: "checkbox", label: `Includes ${label(m === "crm" ? "CRM & Sales" : m === "hr" ? "HR & Payroll" : m)}` }))];
+    ...MODULES.map((m) => ({ key: `m_${m}`, type: "checkbox", label: `Includes ${label(m === "crm" ? "CRM & Sales" : m === "hr" ? "HR & Payroll" : m === "facilities" ? "Facilities, Visitors & Fleet" : m)}` }))];
   const initial = plan ? { ...plan, ...Object.fromEntries(MODULES.map((m) => [`m_${m}`, plan.modules.includes(m)])) } : { m_crm: true, m_finance: true };
   return (
     <FormDialog open={open} onOpenChange={setOpen} title={plan ? `Edit ${plan.name}` : "New plan"} fields={fields} initial={initial} testid="plan"

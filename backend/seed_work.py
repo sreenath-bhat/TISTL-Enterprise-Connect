@@ -71,3 +71,40 @@ async def seed_field_vendor():
                                  "city": "Bengaluru", "state": "Karnataka", "pincode": "560102", "gstin": "29AAJCS4455K1Z3", "payment_terms_days": 30,
                                  "bank_account_name": "Sai Facility Services Pvt Ltd", "bank_account_number": "50200012345678", "bank_ifsc": "HDFC0001234", "bank_name": "HDFC Bank"}, m)
     return v
+
+
+async def seed_route_demo():
+    set_tenant(DEMO_TENANT)
+    if await db.service_visits.find_one({"tenant_id": DEMO_TENANT, "route_demo": True}, {"_id": 1}):
+        return
+    tech = await db.users.find_one({"tenant_id": DEMO_TENANT, "role": "operations", "status": {"$ne": "revoked"}}, {"_id": 0})
+    acc = await db.accounts.find({"tenant_id": DEMO_TENANT}, {"_id": 0}).to_list(5)
+    if not tech or not acc:
+        return
+    sites = [("Whitefield Main Road, Whitefield, Bengaluru 560066", "11:00", "Air-conditioner not cooling in server room"),
+             ("Indiranagar 100 Feet Road, Bengaluru 560038", "09:30", "Printer fleet quarterly service"),
+             ("Electronic City Phase 1, Bengaluru 560100", "15:30", "CCTV DVR not recording"),
+             ("Koramangala 5th Block, Bengaluru 560095", "13:00", "Wi-Fi access point replacement")]
+    for i, (addr, t, prob) in enumerate(sites):
+        v = await insert("service_visits", {"account_id": acc[i % len(acc)]["id"], "technician_id": tech["user_id"], "scheduled_at": f"{d(0)}T{t}", "problem": prob,
+                                            "site_address": addr, "contact_name": "Site admin", "contact_phone": "+91 80 4100 00%02d" % i, "labour_rate": 1000, "chargeable": True,
+                                            "priority": "medium"}, SYSTEM)
+        await db.service_visits.update_one({"id": v["id"]}, {"$set": {"route_demo": True}})
+
+
+async def seed_facilities():
+    set_tenant(DEMO_TENANT)
+    if await db.resources.count_documents({"tenant_id": DEMO_TENANT}):
+        return
+    m = SYSTEM
+    for name, typ, cap, appr in [("Board Room — 4th floor", "room", 12, False), ("Focus Room 2", "room", 4, False), ("Hot desk D-14", "desk", 1, False),
+                                 ("Innova Crysta KA01AB4521", "vehicle", 6, True), ("Projector kit", "equipment", 1, False)]:
+        await insert("resources", {"name": name, "resource_type": typ, "capacity": cap, "requires_approval": appr}, m)
+    eq = await insert("equipment", {"name": "DG set 125 kVA", "category": "Power", "serial_no": "KOEL-125-77812", "location_text": "Basement utility"}, m)
+    await insert("equipment", {"name": "Passenger lift A", "category": "Lifts", "serial_no": "OTIS-GEN2-4411"}, m)
+    await insert("maintenance_plans", {"equipment_id": eq["id"], "title": "Monthly DG set preventive maintenance", "frequency_days": 30, "next_due": d(2), "priority": "medium",
+                                       "checklist": "Check coolant and oil level\nBattery voltage above 12.4 V\nRun on load for 15 minutes\nInspect exhaust and earthing"}, m)
+    await insert("vehicles", {"registration_no": "KA01AB4521", "vehicle_type": "car", "make_model": "Toyota Innova Crysta", "fuel_type": "diesel", "seating": 7,
+                              "odometer_km": 48210, "insurance_until": d(12), "puc_until": d(90), "fitness_until": d(400)}, m)
+    await insert("vehicles", {"registration_no": "KA51MN7788", "vehicle_type": "van", "make_model": "Maruti Eeco Cargo", "fuel_type": "cng", "seating": 2,
+                              "odometer_km": 23050, "insurance_until": d(200), "puc_until": d(45)}, m)

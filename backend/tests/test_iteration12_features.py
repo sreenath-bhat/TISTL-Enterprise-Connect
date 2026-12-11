@@ -319,7 +319,7 @@ class TestVendors:
         f = c["finance"]
         base = {"name": f"TEST_Vendor {U}", "state": "Karnataka", "gstin": "29ABCDE1234F1Z5"}
         for bad in ({"gstin": "29ABC"}, {"state": "Maharashtra"}, {"pan": "ZZZZZ9999Z"}, {"bank_ifsc": "HDFC1234"}, {"bank_account_number": "12ab"},
-                    {"pincode": "0123"}, {"gstin": "", "gst_registration": "registered"}):
+                    {"pincode": "0123"}):
             r = f.post("/v1/vendors", {**base, **bad})
             assert r.status_code == 422, (bad, r.status_code, r.text)
         assert c["sales"].post("/v1/vendors", base).status_code == 403

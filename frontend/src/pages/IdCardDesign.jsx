@@ -68,6 +68,7 @@ export default function IdCardDesign() {
                 <select className={inputCls} value={s.photo_shape} onChange={(e) => set({ ...s, photo_shape: e.target.value })} data-testid="id-photo-shape-select"><option value="rounded">Rounded square</option><option value="circle">Circle</option></select></label>
               <label className="space-y-1.5"><span className="text-xs font-medium text-slate-600">Valid for (years)</span>
                 <input type="number" min={1} max={10} className={inputCls} value={s.validity_years} onChange={(e) => set({ ...s, validity_years: Number(e.target.value) })} data-testid="id-validity-input" /></label>
+              <label className="flex items-center gap-2 pt-6"><input type="checkbox" className="h-4 w-4 accent-yellow-600" checked={s.wallet_enabled} onChange={(e) => set({ ...s, wallet_enabled: e.target.checked })} data-testid="id-wallet-checkbox" />Employees can keep the card on their phone</label>
               <label className="flex items-center gap-2 pt-6"><input type="checkbox" className="h-4 w-4 accent-yellow-600" checked={s.show_logo} onChange={(e) => set({ ...s, show_logo: e.target.checked })} data-testid="id-show-logo-checkbox" />Show company logo</label>
             </div>
             <div className="space-y-2"><p className="font-medium text-slate-800">Details on the card</p>

@@ -48,6 +48,8 @@ async def prepare_vendor(entity, doc, member, creating):
         doc[k] = (doc.get(k) or "").strip().upper()
     doc["email"] = (doc.get("email") or "").strip().lower()
     reg = doc.setdefault("gst_registration", "registered" if doc["gstin"] else "unregistered")
+    if doc["gstin"] and reg == "unregistered":
+        reg = doc["gst_registration"] = "registered"
     if reg not in {"registered", "composition", "unregistered"}:
         fail(422, "GST registration must be registered, composition or unregistered")
     if doc["gstin"]:
@@ -59,8 +61,6 @@ async def prepare_vendor(entity, doc, member, creating):
         if doc["pan"] and doc["pan"] != doc["gstin"][2:12]:
             fail(422, "PAN does not match the PAN inside the GSTIN")
         doc["pan"] = doc["pan"] or doc["gstin"][2:12]
-    elif reg != "unregistered" and member["user_id"] != "system":
-        fail(422, "GSTIN is required for GST-registered vendors")
     if doc["pan"] and not PAN_RE.match(doc["pan"]):
         fail(422, "PAN format is invalid (e.g. ABCDE1234F)")
     if doc["bank_ifsc"] and not IFSC_RE.match(doc["bank_ifsc"]):

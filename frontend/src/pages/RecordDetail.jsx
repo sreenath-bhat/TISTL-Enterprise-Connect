@@ -6,6 +6,7 @@ import PeoplePanel from "@/components/hr/PeoplePanel";
 import { AssetPanel, DocumentPanel, TaskPanel } from "@/components/work/WorkPanels";
 import FieldVisitPanel from "@/components/field/FieldVisitPanel";
 import VendorPanel from "@/components/vendor/VendorPanel";
+import WorkOrderPanel from "@/components/facilities/WorkOrderPanel";
 import IdCardPanel, { IdCardRecord } from "@/components/idcard/IdCardPanel";
 import { PayrollRun, PayslipView } from "@/pages/Payroll";
 import { toast } from "sonner";
@@ -107,6 +108,7 @@ function GenericDetail({ entity, rec, reload }) {
       {cfg.panel === "visit" && <FieldVisitPanel rec={rec} reload={reload} />}
       {cfg.panel === "idcard" && <IdCardRecord rec={rec} />}
       {cfg.panel === "vendor" && <VendorPanel rec={rec} reload={reload} />}
+      {cfg.panel === "workorder" && <WorkOrderPanel key={rec.version} rec={rec} reload={reload} />}
       <Panel title="Details"><FieldGrid rec={rec} /></Panel>
       {Array.isArray(rec.lines) && rec.lines.length > 0 && (
         <Panel title="Lines">

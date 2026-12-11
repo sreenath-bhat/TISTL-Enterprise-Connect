@@ -14,7 +14,7 @@ export default function ActionBar({ entity, record, actions = [], onDone, extraF
   const manager = ["admin", "operations"].includes(me?.user.role);
   const email = (me?.user.email || "").toLowerCase();
   const approver = ["admin", "hr"].includes(me?.user.role) || (record.manager_email && record.manager_email === email && record.employee_email !== email);
-  const visible = actions.filter((a) => (!a.when || a.when(record)) && (!a.manager || manager) && (!a.approver || approver)
+  const visible = actions.filter((a) => (!a.when || a.when(record, me)) && (!a.manager || manager) && (!a.approver || approver)
     && (!a.self || record.employee_email === email || ["admin", "hr"].includes(me?.user.role)) && (!a.roles || a.roles.includes(me?.user.role)));
   if (!canWrite || !visible.length) return null;
 

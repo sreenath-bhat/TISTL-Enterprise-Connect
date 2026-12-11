@@ -12,7 +12,7 @@ router = APIRouter(prefix="/api")
 CARD_FIELDS = ["designation", "department_name", "number", "blood_group", "phone", "emergency_contact", "valid_until", "date_of_joining"]
 DEFAULT = {"orientation": "portrait", "text_color": "#0B1220", "accent_color": "#FACC15", "fields": ["designation", "department_name", "number", "blood_group", "valid_until"],
            "validity_years": 3, "back_text": "This card is the property of the company. If found, please return it to the address below.",
-           "template_file_id": None, "back_file_id": None, "show_logo": True, "photo_shape": "rounded"}
+           "template_file_id": None, "back_file_id": None, "show_logo": True, "photo_shape": "rounded", "wallet_enabled": True}
 HEX = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
 ENTITIES["id_cards"] = dict(module="hr", prefix="IDC", search=["employee_name", "employee_number", "number", "designation"], roles=(HR_ADMIN | SELF, HR_ADMIN),
@@ -106,6 +106,8 @@ async def put_settings(body: dict, member: dict = Depends(current_member)):
         s["photo_shape"] = "circle" if body["photo_shape"] == "circle" else "rounded"
     if "show_logo" in body:
         s["show_logo"] = bool(body["show_logo"])
+    if "wallet_enabled" in body:
+        s["wallet_enabled"] = bool(body["wallet_enabled"])
     if "back_text" in body:
         s["back_text"] = str(body["back_text"] or "")[:300]
     await db.organizations.update_one({"tenant_id": tenant()}, {"$set": {"id_card": s}})
@@ -148,6 +150,17 @@ async def set_photo(eid: str, body: dict, member: dict = Depends(current_member)
     await db.id_cards.update_many({"tenant_id": tenant(), "employee_id": eid, "status": "active"}, {"$set": {"photo_file_id": body["file_id"]}})
     await audit(member, "photo", "employees", eid, emp.get("number", ""))
     return {"photo_file_id": body["file_id"]}
+
+
+@router.get("/hr/my-id-card")
+async def my_card(member: dict = Depends(current_member)):
+    s = await card_settings()
+    if not s["wallet_enabled"]:
+        fail(403, "Phone ID cards are switched off by HR")
+    c = await db.id_cards.find_one({"tenant_id": tenant(), "employee_email": (member.get("email") or "").lower(), "status": "active"}, {"_id": 0})
+    if not c:
+        fail(404, "You don't have an active ID card yet — ask HR to issue one")
+    return {"card": c, "settings": await get_settings(member)}
 
 
 @router.get("/public/id-cards/{token}")

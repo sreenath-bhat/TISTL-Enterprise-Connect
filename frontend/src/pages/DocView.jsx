@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button";
 import ActionBar from "@/components/common/ActionBar";
 import DataTable from "@/components/common/DataTable";
 import { PageHeader, Panel, StatusBadge } from "@/components/common/ui";
+import EInvoicePanel, { IrnPrint } from "@/components/finance/EInvoicePanel";
+import { ShipPanel } from "@/components/facilities/WorkOrderPanel";
 import { RESOURCES } from "@/config/resources";
 import { useApi, useFetch } from "@/lib/api";
 import { fdate, inr } from "@/lib/format";
@@ -103,7 +105,10 @@ export default function DocView({ entity, rec, reload }) {
           { key: "discount_pct", label: "Disc %", type: "num" }, { key: "taxable", type: "inr" }, { key: "gst_rate", label: "GST %", type: "num" }, { key: "tax", label: "GST", type: "inr" }, { key: "amount", type: "inr" }]} />
         <Totals t={rec} intra={rec.supply_type === "intra"} />
         {rec.notes && <p className="border-t border-slate-100 p-5 text-sm text-slate-600">{rec.notes}</p>}
+        {entity === "invoices" && <IrnPrint rec={rec} />}
       </Panel>
+      {entity === "invoices" && <EInvoicePanel rec={rec} reload={reload} />}
+      {entity === "sales_orders" && <ShipPanel rec={rec} reload={reload} />}
       {links.length > 0 && (
         <div className="no-print flex flex-wrap gap-2">{links.map(([k, e, l]) => <Link key={k} to={`/app/${e}/${rec[k]}`} data-testid={`doc-link-${e}`} className="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs text-slate-700 hover:border-yellow-500">{l} →</Link>)}</div>
       )}

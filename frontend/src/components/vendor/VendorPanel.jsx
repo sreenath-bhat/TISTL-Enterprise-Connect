@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { toast } from "sonner";
-import { CheckCircle2, Circle, Upload } from "lucide-react";
+import { CheckCircle2, Circle, Copy, Mail, Upload } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/common/ui";
 import { inputCls } from "@/components/common/FormDialog";
 import { errMsg, useApi, useFetch } from "@/lib/api";
@@ -32,11 +33,36 @@ function QuickUpload({ rec, done }) {
   );
 }
 
+function SendLink({ rec }) {
+  const { api, me } = useApi();
+  const [url, setUrl] = useState(null);
+  if (!me.permissions.vendors?.write || !["onboarding", "rejected"].includes(rec.status)) return null;
+  const make = async (send) => {
+    try {
+      const r = await api.post(`/vendors/${rec.id}/onboarding-link`, { send_email: send });
+      setUrl(r.data.url);
+      if (send) r.data.emailed ? toast.success(`Registration link emailed to ${r.data.email}`) : toast.warning("Link created, but the email could not be sent — copy and share it instead");
+      else { await navigator.clipboard?.writeText(r.data.url).catch(() => {}); toast.success("Link copied — share it with the vendor"); }
+    } catch (e) { toast.error(errMsg(e)); }
+  };
+  return (
+    <div className="border-b border-slate-100 bg-yellow-50/60 px-4 py-3 text-sm" data-testid="vendor-send-link">
+      <p className="mb-2 text-slate-700">Let the vendor fill in their own details and upload documents through a private link (valid 14 days).</p>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" className="bg-yellow-400 text-slate-900 hover:bg-yellow-300" disabled={!rec.email} onClick={() => make(true)} data-testid="vendor-email-link"><Mail className="mr-1 h-3.5 w-3.5" />{rec.email ? `Email link to ${rec.email}` : "Add an email to send"}</Button>
+        <Button size="sm" variant="outline" onClick={() => make(false)} data-testid="vendor-copy-link"><Copy className="mr-1 h-3.5 w-3.5" />Copy link</Button>
+      </div>
+      {url && <p className="mt-2 break-all font-num text-xs text-slate-500" data-testid="vendor-link-url">{url}</p>}
+    </div>
+  );
+}
+
 export default function VendorPanel({ rec, reload }) {
   const { data, reload: again } = useFetch(`/vendors/${rec.id}/onboarding`, [rec.id, rec.version]);
   if (!data) return null;
   return (
     <Panel title={`Onboarding checklist${data.ready ? " — ready" : ""}`} testid="vendor-onboarding-checklist" action={<QuickUpload rec={rec} done={() => { again(); reload(); }} />}>
+      <SendLink rec={rec} />
       {rec.bank_change_pending && <p className="border-b border-red-100 bg-red-50 px-4 py-2 text-sm text-red-800" data-testid="vendor-bank-change">Bank details were changed — the vendor must be re-approved before new POs or bills.</p>}
       <ul className="divide-y divide-slate-100">
         {data.items.map((i) => (

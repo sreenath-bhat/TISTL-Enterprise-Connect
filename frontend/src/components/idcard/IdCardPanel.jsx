@@ -42,6 +42,7 @@ export default function IdCardPanel({ emp, reload }) {
     <div className="flex flex-wrap gap-1.5">
       {(hr || self) && <Button size="sm" variant="outline" onClick={() => input.current?.click()} data-testid="id-photo-button"><Camera className="mr-1 h-3.5 w-3.5" />{emp.photo_file_id ? "Change photo" : "Add photo"}</Button>}
       <input ref={input} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" data-testid="id-photo-input" onChange={(e) => { onPhoto(e.target.files?.[0]); e.target.value = ""; }} />
+      {card && self && s.data?.wallet_enabled && <Button size="sm" className="bg-slate-900 text-yellow-400 hover:bg-slate-800" asChild data-testid="id-phone-card-button"><Link to="/my-card">Phone card</Link></Button>}
       {card && <Button size="sm" variant="outline" asChild data-testid="id-print-button"><Link to={`/print/id-card/${card.id}`} target="_blank"><Printer className="mr-1 h-3.5 w-3.5" />Print card</Link></Button>}
       {hr && <Button size="sm" variant="outline" onClick={issue} data-testid="id-issue-button"><RefreshCw className="mr-1 h-3.5 w-3.5" />{card ? "Re-issue" : "Issue card"}</Button>}
     </div>

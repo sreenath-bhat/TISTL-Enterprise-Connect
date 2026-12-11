@@ -385,6 +385,11 @@ async def run_daily(run_id: str):
         n["compliance"] = await compliance_daily()
     except Exception as exc:
         log.exception("compliance failed: %s", exc)
+    from facilities import facilities_daily
+    try:
+        n["facilities"] = await facilities_daily()
+    except Exception as exc:
+        log.exception("facilities daily failed: %s", exc)
     from modules import contract_reminders
     try:
         n["contracts"] = await contract_reminders()

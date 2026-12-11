@@ -15,6 +15,8 @@ from fastapi import APIRouter, Body, Depends, FastAPI, File, Form, Header, HTTPE
 from starlette.concurrency import run_in_threadpool  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 from pymongo import ASCENDING, DESCENDING, IndexModel  # noqa: E402
+from pymongo.errors import DuplicateKeyError  # noqa: E402
+from fastapi.responses import JSONResponse  # noqa: E402
 from starlette.middleware.cors import CORSMiddleware  # noqa: E402
 import os  # noqa: E402
 
@@ -38,6 +40,11 @@ import gst_returns  # noqa: E402
 import field_service  # noqa: E402
 import idcards  # noqa: E402
 import vendor_onboarding  # noqa: E402
+import field_route  # noqa: E402
+import vendor_portal  # noqa: E402
+import einvoice  # noqa: E402
+import facilities  # noqa: E402
+import logistics  # noqa: E402,F401
 from logic import (access, can_read, entity_or_404, ACTIONS, ENTITIES, FILTERS, PROTECTED, apply_decision, fail, get_doc, insert, move_stock, prepare,  # noqa: E402
                    record_payment, roles_for, save)
 import reports  # noqa: E402
@@ -47,6 +54,9 @@ INDEXES = {"users": [IndexModel([("user_id", ASCENDING)], name="user_id", unique
            "audit_logs": [IndexModel([("tenant_id", ASCENDING), ("at", DESCENDING)], name="tenant_at")],
            "approvals": [IndexModel([("tenant_id", ASCENDING), ("status", ASCENDING)], name="tenant_status")],
            "payments": [IndexModel([("idempotency_key", ASCENDING)], name="idem", sparse=True)],
+           "bookings": [IndexModel([("slots", ASCENDING)], name="slot_unique", unique=True, partialFilterExpression={"slots": {"$exists": True}})],
+           "vendor_links": [IndexModel([("token_hash", ASCENDING)], name="token_hash", unique=True)],
+           "geocache": [IndexModel([("key", ASCENDING)], name="key", unique=True)],
            "stock_movements": [IndexModel([("tenant_id", ASCENDING), ("item_id", ASCENDING), ("warehouse_id", ASCENDING)], name="stock")]}
 for _e in ENTITIES:
     INDEXES.setdefault(_e, []).extend([IndexModel([("id", ASCENDING)], name="id", unique=True),
@@ -64,6 +74,17 @@ async def ensure_indexes():
                 await db[coll].create_indexes([m])
             except Exception as exc:
                 log.error("ensure_indexes(%s.%s): %s", coll, m.document["name"], exc)
+
+
+@app.exception_handler(DuplicateKeyError)
+async def duplicate_key(request: Request, exc: DuplicateKeyError):
+    msg = "That time slot was just booked by someone else — pick another time" if "slot" in str(exc) else "This record already exists"
+    return JSONResponse(status_code=409, content={"detail": msg})
+
+
+async def add_facilities_module():
+    await db.plans.update_one({"name": "Premium", "modules": {"$ne": "facilities"}}, {"$push": {"modules": "facilities"}})
+    await db.organizations.update_one({"tenant_id": DEMO_TENANT, "subscription.modules": {"$ne": "facilities"}}, {"$push": {"subscription.modules": "facilities"}})
 
 
 def redact(entity: str, doc, member: dict):
@@ -436,6 +457,10 @@ app.include_router(gst_returns.router)
 app.include_router(field_service.router)
 app.include_router(idcards.router)
 app.include_router(vendor_onboarding.router)
+app.include_router(field_route.router)
+app.include_router(vendor_portal.router)
+app.include_router(einvoice.router)
+app.include_router(facilities.router)
 app.include_router(api)
 app.include_router(clerk_router)
 app.add_middleware(CORSMiddleware, allow_credentials=False, allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
@@ -453,9 +478,12 @@ async def startup():
         await seed()
         from seed_hr import seed_platform
         await seed_platform()
-        from seed_work import seed_field_vendor, seed_work
+        from seed_work import seed_facilities, seed_field_vendor, seed_route_demo, seed_work
         await seed_work()
         await seed_field_vendor()
+        await add_facilities_module()
+        await seed_route_demo()
+        await seed_facilities()
     except Exception as exc:
         log.exception("seed failed: %s", exc)
     try:

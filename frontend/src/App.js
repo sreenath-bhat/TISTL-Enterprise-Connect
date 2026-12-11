@@ -28,6 +28,10 @@ import MasterData from "@/pages/MasterData";
 import BankRec from "@/pages/BankRec";
 import Compliance from "@/pages/Compliance";
 import GstReturns from "@/pages/GstReturns";
+import RouteMap from "@/pages/RouteMap";
+import Gate from "@/pages/Gate";
+import VendorPortal from "@/pages/VendorPortal";
+import MyCard from "@/pages/MyCard";
 import MyVisits from "@/pages/MyVisits";
 import IdCardDesign from "@/pages/IdCardDesign";
 import { IdCardPrint, VerifyId } from "@/pages/IdCardPrint";
@@ -78,6 +82,8 @@ function App() {
             <Route path="/sso-callback" element={<AuthPage><AuthenticateWithRedirectCallback signInFallbackRedirectUrl="/app" signUpFallbackRedirectUrl="/app" /><p className="text-sm text-slate-500" data-testid="sso-callback-text">Completing sign-in…</p></AuthPage>} />
             <Route path="/sign-up/*" element={<AuthPage><SignUp routing="path" path="/sign-up" signInUrl="/sign-in" /></AuthPage>} />
             <Route path="/verify/id/:token" element={<VerifyId />} />
+            <Route path="/vendor-onboarding/:token" element={<VendorPortal />} />
+            <Route path="/my-card" element={<MyCard />} />
             <Route path="/print/id-card/:id" element={<Protected><IdCardPrint /></Protected>} />
             <Route path="/app" element={<Protected><AppShell /></Protected>}>
               <Route index element={<Dashboard />} />
@@ -90,6 +96,8 @@ function App() {
               <Route path="compliance" element={<Compliance />} />
               <Route path="compliance/gst" element={<GstReturns />} />
               <Route path="field" element={<MyVisits />} />
+              <Route path="field/map" element={<RouteMap />} />
+              <Route path="gate" element={<Gate />} />
               <Route path="hr/id-card-design" element={<IdCardDesign />} />
               <Route path="reports" element={<ReportCatalog />} />
               <Route path="reports/:rid" element={<ReportView />} />

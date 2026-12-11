@@ -25,6 +25,7 @@ export function Cell({ col, row }) {
     case "num": return <span className="font-num">{num(v)}</span>;
     case "pct": return <span className="font-num">{v === undefined || v === null ? "—" : `${v}%`}</span>;
     case "date": return <span className="whitespace-nowrap">{fdate(v)}</span>;
+    case "datetime": return <span className="whitespace-nowrap">{v ? new Date(v).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "—"}</span>;
     case "status": return <StatusBadge value={v} />;
     case "label": return <span>{label(v) || "—"}</span>;
     case "list": return <span>{(v || []).join(" → ") || "—"}</span>;

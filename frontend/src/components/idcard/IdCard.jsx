@@ -23,10 +23,11 @@ function Photo({ src, shape, dims }) {
   );
 }
 
-export function CardFront({ card, s, testid = "id-card-front" }) {
-  const { api } = useApi();
-  const bg = useFileUrl(api, s.template_file_id);
-  const photo = useFileUrl(api, card.photo_file_id);
+export function CardFront({ card, s, testid = "id-card-front", urls }) {
+  const { api } = useApi() || {};
+  const bg = useFileUrl(api, urls ? null : s.template_file_id) || urls?.template;
+  const photo = useFileUrl(api, urls ? null : card.photo_file_id) || urls?.photo;
+  const logo = urls ? urls.logo : s.logo_file_id && logoUrl(s.logo_file_id);
   const land = s.orientation === "landscape";
   const rows = (s.fields || []).filter((k) => k !== "designation" && value(card, k));
   return (
@@ -34,7 +35,7 @@ export function CardFront({ card, s, testid = "id-card-front" }) {
       {bg ? <img src={bg} alt="" className="absolute inset-0 h-full w-full object-cover" data-testid="id-card-template" />
         : <div className="absolute inset-x-0 top-0" style={{ height: land ? "12mm" : "20mm", background: s.accent_color }} />}
       <div className="relative flex items-center gap-[1.5mm]" style={{ padding: "2.5mm 3mm" }}>
-        {s.show_logo && s.logo_file_id && <img src={logoUrl(s.logo_file_id)} alt="" style={{ height: "6mm" }} className="object-contain" />}
+        {s.show_logo && logo && <img src={logo} alt="" style={{ height: "6mm" }} className="object-contain" />}
         {!bg && <span style={{ fontSize: "2.6mm", fontWeight: 700, lineHeight: 1.1 }}>{s.company}</span>}
       </div>
       <div className={`relative ${land ? "flex gap-[3mm]" : "flex flex-col items-center text-center"}`} style={{ padding: "0 3mm", marginTop: land ? "1mm" : "4mm" }}>
@@ -53,9 +54,9 @@ export function CardFront({ card, s, testid = "id-card-front" }) {
   );
 }
 
-export function CardBack({ card, s, testid = "id-card-back" }) {
-  const { api } = useApi();
-  const bg = useFileUrl(api, s.back_file_id);
+export function CardBack({ card, s, testid = "id-card-back", urls }) {
+  const { api } = useApi() || {};
+  const bg = useFileUrl(api, urls ? null : s.back_file_id) || urls?.back;
   return (
     <div className="id-card relative shrink-0 overflow-hidden bg-white shadow-md ring-1 ring-slate-200 print:shadow-none print:ring-0" style={{ ...size(s.orientation), color: s.text_color, fontFamily: "'IBM Plex Sans', system-ui, sans-serif" }} data-testid={testid}>
       {bg && <img src={bg} alt="" className="absolute inset-0 h-full w-full object-cover" />}
