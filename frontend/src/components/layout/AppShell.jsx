@@ -66,7 +66,7 @@ function Sidebar({ onNavigate }) {
       <nav className="flex-1 space-y-5 overflow-y-auto px-3 pb-6 scroll-thin">
         <div className="space-y-0.5">
           <NavItem to="/app" icon={Home} testid="nav-dashboard" onClick={onNavigate}>Dashboard</NavItem>
-          <NavItem to="/app/approvals" icon={CheckSquare} testid="nav-approvals" badge={approvals} onClick={onNavigate}>Approval inbox</NavItem>
+          <NavItem to="/app/approvals" icon={CheckSquare} testid="nav-approvals" badge={approvals} onClick={onNavigate}>Approval Inbox</NavItem>
           <NavItem to="/app/reports" icon={BarChart3} testid="nav-reports" onClick={onNavigate}>Reports</NavItem>
         </div>
         {groups.map((g) => {
@@ -87,19 +87,19 @@ function Sidebar({ onNavigate }) {
         {me?.user.is_super && (
           <div>
             <p className="mb-1 px-2.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">Platform</p>
-            <NavItem to="/app/platform" icon={Building2} testid="nav-platform" onClick={onNavigate}>Tenants & plans</NavItem>
+            <NavItem to="/app/platform" icon={Building2} testid="nav-platform" onClick={onNavigate}>Tenants & Plans</NavItem>
           </div>
         )}
         {me?.user.role === "admin" && (
           <div>
             <p className="mb-1 px-2.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">Administration</p>
-            <NavItem to="/app/admin/users" icon={Users} testid="nav-users" onClick={onNavigate}>Users & roles</NavItem>
+            <NavItem to="/app/admin/users" icon={Users} testid="nav-users" onClick={onNavigate}>Users & Roles</NavItem>
             <NavItem to="/app/admin/settings" icon={Settings} testid="nav-settings" onClick={onNavigate}>Organization</NavItem>
             <NavItem to="/app/admin/branding" icon={Palette} testid="nav-branding" onClick={onNavigate}>Branding</NavItem>
-            <NavItem to="/app/admin/sso" icon={KeyRound} testid="nav-sso" onClick={onNavigate}>Single sign-on</NavItem>
-            <NavItem to="/app/approval_rules" icon={GitBranch} testid="nav-approval-rules" onClick={onNavigate}>Approval rules</NavItem>
-            <NavItem to="/app/admin/master-data" icon={Database} testid="nav-master-data" onClick={onNavigate}>Master data</NavItem>
-            <NavItem to="/app/billing" icon={CreditCard} testid="nav-billing" onClick={onNavigate}>Billing & plan</NavItem>
+            <NavItem to="/app/admin/sso" icon={KeyRound} testid="nav-sso" onClick={onNavigate}>Single Sign-On</NavItem>
+            <NavItem to="/app/approval_rules" icon={GitBranch} testid="nav-approval-rules" onClick={onNavigate}>Approval Rules</NavItem>
+            <NavItem to="/app/admin/master-data" icon={Database} testid="nav-master-data" onClick={onNavigate}>Master Data</NavItem>
+            <NavItem to="/app/billing" icon={CreditCard} testid="nav-billing" onClick={onNavigate}>Billing & Plan</NavItem>
           </div>
         )}
       </nav>

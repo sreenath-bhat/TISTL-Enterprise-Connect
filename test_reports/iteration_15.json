@@ -1,0 +1,30 @@
+{
+  "summary": "Iteration 15. Tested the 'Ship To: Same as Bill To' option, the edit-mode refetch fix, title case in the sidebar, and the fixes from iteration 14. Backend: extended tests/test_iteration14_invoice_print_filters.py (now 45 tests) and all 45 pass. They cover ship-to fields saved empty and switched between same/manual, the numeric f_gst_rate filter (18 and 18.0), date_field=until with a real TEST_ approval delegation, 'false'/'0'/'False'/0/False saving as false and 'true'/'1'/1/True as true, bank account numbers with spaces, plus all the iteration 14 tests. UI (Playwright, admin): on the new invoice editor doc-ship-same starts ticked and the ship-to inputs are hidden. Unticking shows name, GSTIN, address and state; the browser's required check blocks saving with an empty name. Ticking the box again after typing a name saves all ship-to fields empty, and the view shows 'Same as bill-to address'. Manual entry shows name, address, state and GSTIN on the view. Editing an invoice that has ship-to opens with the box unticked and the values filled. A PO number typed right away is still there after 2.5 s and is saved. Ticking the box and saving clears the ship-to. The sales order editor works the same way. Items filter-gst_rate=18 shows 5 rows and its options read 'GST rate %: 18'. The Settings signature input accepts only image/png,image/jpeg. In print media the Outstanding line is hidden and the PO date sits on its own line. With the discount column hidden the Rate is the net rate (2 x 900 = 1800 taxable). Sidebar: 7 hardcoded labels were not title-cased; I fixed them (see updated_files). After the fix all 78 nav labels on desktop and in the 390px mobile drawer are title-cased.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "AppShell sidebar (hardcoded items)", "issue": "These were not title-cased: 'Approval inbox', 'Tenants & plans', 'Users & roles', 'Single sign-on', 'Approval rules', 'Master data', 'Billing & plan'. FIXED by the testing agent: they now read Approval Inbox, Tenants & Plans, Users & Roles, Single Sign-On, Approval Rules, Master Data, Billing & Plan.", "selector": "[data-testid=nav-approvals], nav-platform, nav-users, nav-sso, nav-approval-rules, nav-master-data, nav-billing", "priority": "LOW (fixed)"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Invoice editor", "issues": ["Place of supply stays at the org state (Karnataka) when a customer from another state (e.g. Apollo Hospitals, Tamil Nadu) is picked. The user has to change it by hand or the invoice is wrongly intra-state. This existed before; consider defaulting it to the customer's state."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iteration14_invoice_print_filters.py", "/app/test_reports/pytest/iter15.xml"],
+  "action_items": [
+    "Optional: in DocEditor, reset doc when entity or id changes (e.g. key the route element by entity+id). The ':entity/new' and ':entity/:id/edit' routes share one instance, and setDoc(d => d || ...) keeps the old doc if the user moves between two editor URLs without leaving the editor.",
+    "Optional: default place_of_supply to the selected customer's state in DocEditor"
+  ],
+  "critical_code_review_comments": [
+    "DocEditor useEffect [entity,id] with setDoc(d => d || ...): fixes the overwrite, but the doc goes stale when moving directly between editor routes (for example from /app/invoices/new to /app/sales_orders/new) because the same component instance is reused.",
+    "DocEditor sets ship_to_same from !(ship_to_name || ship_to_address). A legacy record with only ship_to_gstin or ship_to_state opens ticked, and saving clears those values. Edge case.",
+    "list_records numeric f_ filter matches [str, float, int]. Fine, but numeric-looking string codes (e.g. '001') also match the number 1. Harmless.",
+    "Signature check on the backend uses the client-supplied content_type ^image/. Upload ALLOWED_EXT blocks svg, so the risk is low."
+  ],
+  "updated_files": ["/app/frontend/src/components/layout/AppShell.jsx (title-cased 7 hardcoded nav labels)", "/app/backend/tests/test_iteration14_invoice_print_filters.py (added TestIter15Fixes; approval_delegations cleanup)"],
+  "success_rate": {"backend": "100% (45/45)", "frontend": "100% after the sidebar label fix"},
+  "seed_data_creation": "None kept. Test invoices, accounts, SO and approval delegation were deleted by id (3 UI-created draft invoices removed from Mongo by id). Org print flags checked: all 5 are true. Bank number and signatory are unchanged.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && python -m pytest tests/test_iteration14_invoice_print_filters.py -n 0. Ship-to testids: doc-ship-same (checkbox), doc-ship-name, doc-ship-gstin, doc-ship-address, doc-ship-state. View: doc-ship-to, doc-po-number, doc-balance (no-print), doc-lines-table. Mobile: mobile-menu-button then mobile-drawer. DELETE /api/v1/invoices/{id} returns 405, so remove test drafts by id in Mongo. Clerk tickets are single-use: regenerate before each browser run."
+}

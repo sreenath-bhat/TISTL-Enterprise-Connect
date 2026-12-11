@@ -19,7 +19,7 @@ MDB = MongoClient(os.environ["MONGO_URL"])[os.environ["DB_NAME"]]
 T = "tistl-demo"
 U = uuid.uuid4().hex[:6]
 S = {}
-CREATED = {k: [] for k in ("accounts", "invoices", "sales_orders")}
+CREATED = {k: [] for k in ("accounts", "invoices", "sales_orders", "approval_delegations")}
 ORG_KEYS = ("bank_account_name", "bank_name", "bank_account_number", "bank_ifsc", "bank_branch", "upi_id", "signatory_name",
             "signatory_designation", "signature_file_id", "invoice_terms", "invoice_show_logo", "invoice_show_ship_to",
             "invoice_show_discount", "invoice_show_bank", "invoice_show_signatory")
@@ -33,7 +33,8 @@ def cleanup():
     yield
     for coll, lst in CREATED.items():
         if lst:
-            MDB[coll].delete_many({"tenant_id": T, "id": {"$in": lst}})
+            if coll != "accounts":
+                MDB[coll].delete_many({"tenant_id": T, "id": {"$in": lst}})
     upd = {"$set": {k: v for k, v in saved.items() if v is not None}, "$unset": {k: "" for k, v in saved.items() if v is None}}
     MDB.organizations.update_one({"tenant_id": T}, {k: v for k, v in upd.items() if v})
 
@@ -183,3 +184,70 @@ class TestListFilters:
     def test_tenant_filter_blocked(self, c):
         base = c["admin"].get("/v1/items?limit=1").json()["total"]
         assert c["admin"].get("/v1/items?f_tenant_id=other&limit=1").json()["total"] == base
+
+
+# ---------- Iteration 15: regression of iteration-14 fixes + Ship-To "Same as Bill To" ----------
+class TestIter15Fixes:
+    def test_ship_same_as_bill_empty_fields(self, c):
+        # Editor sends "" for all ship_to_* when 'Same as Bill To' is ticked
+        inv = mk(c["finance"], "invoices", {"account_id": S["acc"], "place_of_supply": "Karnataka", "date": date.today().isoformat(), "lines": [LINE],
+                                            "customer_po_number": f"POS-{U}", "ship_to_name": "", "ship_to_address": "", "ship_to_gstin": "", "ship_to_state": ""})
+        g = c["finance"].get(f"/v1/invoices/{inv['id']}").json()
+        assert all(not g.get(k) for k in ("ship_to_name", "ship_to_address", "ship_to_gstin", "ship_to_state"))
+        # Switch to manual entry then back to same
+        r = c["finance"].patch(f"/v1/invoices/{inv['id']}", {"ship_to_name": "TEST_Depot", "ship_to_address": "Hosur Rd", "version": g.get("version")})
+        assert r.status_code == 200, r.text
+        g2 = c["finance"].get(f"/v1/invoices/{inv['id']}").json()
+        assert g2["ship_to_name"] == "TEST_Depot" and g2["ship_to_address"] == "Hosur Rd"
+        r = c["finance"].patch(f"/v1/invoices/{inv['id']}", {"ship_to_name": "", "ship_to_address": "", "version": g2.get("version")})
+        assert r.status_code == 200, r.text
+        g3 = c["finance"].get(f"/v1/invoices/{inv['id']}").json()
+        assert g3["ship_to_name"] == "" and g3["ship_to_address"] == ""
+
+    def test_gst_rate_filter_nonzero(self, c):
+        d = c["admin"].get("/v1/items?f_gst_rate=18&limit=500").json()
+        assert d["total"] >= 1 and all(float(x["gst_rate"]) == 18 for x in d["items"])
+        d2 = c["admin"].get("/v1/items?f_gst_rate=18.0&limit=500").json()
+        assert d2["total"] == d["total"]
+
+    def test_text_filter_still_exact(self, c):
+        d = c["admin"].get("/v1/accounts?f_state=Karnataka&limit=5").json()
+        assert d["total"] >= 1
+
+    def test_date_field_until(self, c, tokens):
+        mk(c["admin"], "approval_delegations", {"delegate_id": tokens["finance"]["user_id"], "until": "2031-06-15", "reason": "TEST_"})
+        hit = c["admin"].get("/v1/approval_delegations?date_field=until&date_from=2031-06-01&date_to=2031-06-30&limit=500").json()
+        assert hit["total"] >= 1 and all("2031-06-01" <= x["until"] <= "2031-06-30" for x in hit["items"])
+        base = c["admin"].get("/v1/approval_delegations?limit=500").json()["total"]
+        d = c["admin"].get("/v1/approval_delegations?date_field=until&date_from=1990-01-01&date_to=1990-01-02&limit=500").json()
+        assert d["total"] == 0 and base >= 1
+        d2 = c["admin"].get("/v1/approval_delegations?date_field=until&date_from=1990-01-01&date_to=2999-01-01&limit=500").json()
+        assert d2["total"] == base
+
+    def test_date_field_unknown_ignored(self, c):
+        base = c["admin"].get("/v1/items?limit=1").json()["total"]
+        assert c["admin"].get("/v1/items?date_field=name&date_from=2999-01-01&limit=1").json()["total"] == base
+
+    @pytest.mark.parametrize("val", ["false", "0", "False", 0, False])
+    def test_print_flag_false_variants(self, c, val):
+        r = c["admin"].patch("/organization", {"invoice_show_bank": val})
+        assert r.status_code == 200, r.text
+        o = c["admin"].get("/organization").json()
+        c["admin"].patch("/organization", {"invoice_show_bank": True})
+        assert o["invoice_show_bank"] is False
+
+    @pytest.mark.parametrize("val", ["true", "1", 1, True])
+    def test_print_flag_true_variants(self, c, val):
+        c["admin"].patch("/organization", {"invoice_show_signatory": False})
+        c["admin"].patch("/organization", {"invoice_show_signatory": val})
+        o = c["admin"].get("/organization").json()
+        c["admin"].patch("/organization", {"invoice_show_signatory": True})
+        assert o["invoice_show_signatory"] is True
+
+    def test_bank_number_spaces_stripped(self, c):
+        r = c["admin"].patch("/organization", {"bank_account_number": "1234 5678 9012"})
+        assert r.status_code == 200, r.text
+        assert c["admin"].get("/organization").json()["bank_account_number"] == "123456789012"
+
+    def test_bank_number_spaces_still_validated(self, c):
+        assert c["admin"].patch("/organization", {"bank_account_number": "12 34"}).status_code == 422

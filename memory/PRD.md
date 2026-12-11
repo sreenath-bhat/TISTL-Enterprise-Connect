@@ -102,3 +102,10 @@
 - Logistics: logistics.py shipments (partial ship, dispatch moves stock, delivery failed/redispatch/return, SO fulfilled when fully shipped; legacy fulfil blocked once shipments exist).
 - Tests: tests/test_iteration13_features.py (22) + regression 144 pass; report iteration_13.json; fixes applied after report (offline card, link reuse, 422s, IST dates, version-guarded SO updates).
 - Not built yet (conditional PRD modules): manufacturing/BOM, quality inspections, commerce/storefront, cafeteria, lot/serial traceability, live IRP/GSP API.
+
+## 2026-12-11 (pm) — Invoice print upgrades, list sort/filter, menu title case
+- Invoices/SOs: customer PO no./date, Ship To with "Same as Bill To" checkbox (manual entry when unticked), copied SO->invoice; place of supply auto-follows customer state.
+- Invoice print: TAX INVOICE title, logo, legal name, bill-to address/GSTIN, ship-to, amount in words (Indian), bank details, terms, "For <company>" + authorised signatory (+ optional signature image). Org settings (Settings > Invoice print & bank details) with 5 toggles invoice_show_logo/ship_to/discount/bank/signatory (default on).
+- Lists: clickable column sort; filter bar (select fields + date range); backend f_<field> exact filters (numeric cast, booleans), sensitive fields blocked (BLOCKED_FILTER), date_from/date_to/date_field.
+- Sidebar labels title-cased (titleCase in AppShell).
+- Tests: tests/test_iteration14_invoice_print_filters.py (45 pass); reports iteration_14/15.json.

@@ -123,7 +123,10 @@ export default function DocEditor() {
       <Panel title="Header">
         <div className="grid gap-4 p-4 sm:grid-cols-2 lg:grid-cols-4 sm:p-5">
           <label className="space-y-1.5 lg:col-span-2"><span className="text-xs font-medium text-slate-600">{party === "accounts" ? "Customer" : "Vendor"} *</span>
-            <RefSelect testid="doc-party-select" entity={party} required value={doc[partyKey]} onChange={(v) => setDoc({ ...doc, [partyKey]: v })} /></label>
+            <RefSelect testid="doc-party-select" entity={party} required value={doc[partyKey]} onChange={(v) => {
+              setDoc((d) => ({ ...d, [partyKey]: v }));
+              if (v && party === "accounts") api.get(`/v1/accounts/${v}`).then((r) => STATES.includes(r.data.state) && setDoc((d) => ({ ...d, place_of_supply: r.data.state }))).catch(() => {});
+            }} /></label>
           <label className="space-y-1.5"><span className="text-xs font-medium text-slate-600">Place of supply</span>
             <select data-testid="doc-place-of-supply" className={inputCls} {...f("place_of_supply")}>{STATES.map((s) => <option key={s}>{s}</option>)}</select></label>
           <label className="space-y-1.5"><span className="text-xs font-medium text-slate-600">Date</span><input data-testid="doc-date" type="date" className={inputCls} {...f("date")} /></label>
