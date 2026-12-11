@@ -22,7 +22,7 @@ const ACTIONS = {
   quotes: [{ name: "submit", label: "Submit for approval", primary: true, when: (r) => ["draft", "rejected"].includes(r.status) },
     { name: "accept", label: "Customer accepted", primary: true, when: (r) => r.status === "approved" },
     { name: "revise", label: "Revise", when: (r) => ["approved", "rejected"].includes(r.status), confirm: "Create a new revision as draft?" }],
-  sales_orders: [{ name: "fulfill", label: "Pick, pack & ship", primary: true, when: (r) => r.status === "confirmed" },
+  sales_orders: [{ name: "fulfill", label: "Pick, pack & ship", primary: true, when: (r) => r.status === "confirmed" && !r.has_shipments },
     { name: "invoice", label: "Create invoice", when: (r) => !r.invoice_id && r.status !== "cancelled" },
     { name: "cancel", label: "Cancel order", danger: true, when: (r) => r.status === "confirmed" && !r.invoice_id, prompt: { key: "reason", label: "Cancellation reason" } }],
   purchase_orders: [{ name: "submit", label: "Submit for approval", primary: true, when: (r) => ["draft", "rejected"].includes(r.status) },

@@ -39,7 +39,11 @@ function SendLink({ rec }) {
   if (!me.permissions.vendors?.write || !["onboarding", "rejected"].includes(rec.status)) return null;
   const make = async (send) => {
     try {
-      const r = await api.post(`/vendors/${rec.id}/onboarding-link`, { send_email: send });
+      if (!url) {
+        const st = await api.get(`/vendors/${rec.id}/onboarding-link`);
+        if (st.data.active && !window.confirm("A registration link was already shared with this vendor. Creating a new one stops the old link working. Continue?")) return;
+      }
+      const r = await api.post(`/vendors/${rec.id}/onboarding-link`, { send_email: send, token: url ? url.split("/").pop() : undefined });
       setUrl(r.data.url);
       if (send) r.data.emailed ? toast.success(`Registration link emailed to ${r.data.email}`) : toast.warning("Link created, but the email could not be sent — copy and share it instead");
       else { await navigator.clipboard?.writeText(r.data.url).catch(() => {}); toast.success("Link copied — share it with the vendor"); }

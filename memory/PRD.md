@@ -92,3 +92,13 @@
 
 ## Backlog (next)
 - E-invoice IRN / e-way bill; vendor portal self-onboarding link; technician route map; ID card wallet pass; GST portal direct filing (API).
+
+## 2026-12-11 — Day map, vendor self-onboarding, phone ID card, e-invoice/e-way, facilities & logistics modules
+- Technician day map: field_route.py `/api/field/day-route` (Nominatim geocode w/ cache incl. 1-day miss TTL, OSRM public routing, straight-line fallback); default order = booked times, option shortest drive; UI /app/field/map (react-leaflet 5, leaflet 1.9.4).
+- Vendor self-onboarding: vendor_portal.py — hashed tokens in vendor_links (14 days), email via managed email and/or copy link (reuse active token, confirm before replacing), public GET/PUT/upload/submit; UI /vendor-onboarding/:token.
+- Phone ID card: idcards wallet_enabled setting, `/api/hr/my-id-card`; /my-card route OUTSIDE ClerkAuthProvider (works offline from localStorage + service worker public/card-sw.js, manifest public/card-manifest.json).
+- E-invoice: einvoice.py — org.einvoice {einvoice_enabled, eway_enabled, eway_threshold}; JSON (INV-01 v1.1) download, record IRN/ack/signed QR, cancel IRN, e-way bill; IRN+QR printed on invoice. No live IRP/GSP connection (by user choice).
+- New plan module `facilities` (admin/operations) added to Premium plan + demo tenant: visitors (host approval, pass code, gate desk /app/gate, window enforcement), material gate passes (returns), equipment, maintenance plans (daily cron makes preventive WOs), work orders (spares, inspection with safety gate, downtime), resources & bookings (30-min slot unique index prevents double booking; DuplicateKeyError -> 409), vehicles & trips (document expiry blocks trips, renewal tasks).
+- Logistics: logistics.py shipments (partial ship, dispatch moves stock, delivery failed/redispatch/return, SO fulfilled when fully shipped; legacy fulfil blocked once shipments exist).
+- Tests: tests/test_iteration13_features.py (22) + regression 144 pass; report iteration_13.json; fixes applied after report (offline card, link reuse, 422s, IST dates, version-guarded SO updates).
+- Not built yet (conditional PRD modules): manufacturing/BOM, quality inspections, commerce/storefront, cafeteria, lot/serial traceability, live IRP/GSP API.

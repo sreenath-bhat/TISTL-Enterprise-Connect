@@ -1,0 +1,56 @@
+{
+  "summary": "Iteration 13: tested all 9 new features over the API and in the browser. New pytest suite tests/test_iteration13_features.py: 22 of 22 pass. It covers the day route (order, rbac, validation), vendor self-onboarding (links replacing old ones, public GET/PUT/upload/submit, masked bank number, read-only after submit), the phone ID card toggle, e-invoice and e-way (settings rbac, 409 when off, B2B/HSN 422, IRN/ack/e-way validation, duplicate 409, cancel), visitors and gate (auto-approve, host approval, pass, gate lookup, check in and out, outstanding materials, partial and full material return, expired and not-yet-valid windows), work orders (spares and stock, failed inspection creates a task and blocks close, pass then complete restores the equipment), bookings (2 parallel requests give 201+409, overlap 409, cancel then rebook, approval resource, past start 422), fleet trips (approve/start/end, odometer rules, vehicle in use 409, expired insurance 409) and shipments (partial ship, over-ship 422, dispatch moves stock and shipped_qty, fulfil 409, fail/redispatch/return, full ship marks the SO fulfilled, delivery needs a receiver name). Ad-hoc cron check: daily-ops made one preventive work order from a TEST plan and moved next_due forward, made a PUC renewal task for a TEST vehicle, and created no duplicates on a second run. Regression (iter12, 11, 10, 8 and enterprise_connect): 121 of 122 pass. The 1 failure (R-030 500, KeyError 'number') came from raw stock_movements that test scripts had inserted straight into the database. It passes once those are cleaned up, and the new tests now use /inventory/adjust. UI checks with Playwright that pass: route map (4 numbered stops, HQ marker, road polyline, OSM tiles load, stats, order switch), gate desk (find, check in, check out, bad code toast), work order panel (spares, failed then passed inspection, close button), ship panel (pack shipment), e-invoice panel (JSON download, IRN dialog, doc-irn-block with QR, e-way dialog, cancel IRN, no panel on drafts), vendor portal (fill, save, upload 3 docs, checklist, submit, read-only, bad-token error), vendor detail copy and email link, /my-card (front, flip, back, install hint, manifest, service worker, localStorage), HR wallet toggle, admin e-invoice settings, member booking with a slot conflict toast, and nav groups by role. Failing: /my-card shows a blank page when offline. Also found: a visitor's creator cannot see or cancel the visit, a few 500s on bad input, and some UX issues.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/v1/visitors/{id}, POST /api/v1/visitors/{id}/actions/cancel", "issue": "A member, sales or similar user who registers a visit for another host cannot read it or cancel it afterwards (404). Visitors are scoped only by own_field host_id, so the created_by check in vis_cancel can never run. Fix: scope by host_id OR created_by."},
+      {"endpoint": "GET /api/resources/{id}/schedule?day=bad", "issue": "Returns 500: date.fromisoformat ValueError is not handled. Should return 422."},
+      {"endpoint": "PUT /api/einvoice/settings", "issue": "eway_threshold='abc' returns 500 (float() ValueError). Should return 422."},
+      {"endpoint": "POST /api/v1/material_passes", "issue": "qty='abc' returns 500 (r2 float conversion). Should return 422."},
+      {"endpoint": "POST /api/v1/bookings", "issue": "The future-only check compares against the start of the current hour. At 12:10 IST a booking that starts 12:00 today is accepted (201)."},
+      {"endpoint": "GET /api/field/day-route (order=best)", "issue": "The 'best' order ignores booked times. In the demo it arrives at the 09:30 booking at 11:41 (131 min late) and at the 15:30 booking at 09:17. 'Best' is the default, so the default plan makes customers late. Consider a time-window-aware order, or default to 'scheduled' when visits have times."},
+      {"endpoint": "reports R-030 (r_movements)", "issue": "Uses m['number'] / m['sku'] directly, so any movement missing those fields crashes the whole report with a 500. Use .get()."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "MyCard (/my-card) offline", "issue": "With the service worker controlling the page and /my-card, bundle.js and the icon cached, an offline reload shows a completely blank page. Cause: <ClerkAuthProvider> wraps every route and waits for GET /api/clerk/config (ERR_INTERNET_DISCONNECTED) and Clerk JS before rendering anything. The localStorage card (ec_my_id_card) is never shown and my-card-offline never appears. The 'renders offline' requirement fails.", "selector": "[data-testid='my-card-front'], [data-testid='my-card-offline']", "priority": "HIGH"},
+      {"component": "VendorPanel send link", "issue": "Clicking 'Copy link' and then 'Email link' creates a new token and replaces the first one, so the link already copied and shared (e.g. on WhatsApp) stops working (404). I checked in the DB: the first link is 'replaced', the second 'active'. Reuse the active link for email, or warn before replacing.", "selector": "[data-testid='vendor-copy-link'], [data-testid='vendor-email-link']", "priority": "MEDIUM"},
+      {"component": "Sales order header", "issue": "After a shipment is packed, the legacy 'Pick, pack & ship' (fulfil) button is still shown, and the backend returns 409 when it is clicked. The ship panel also shows '0/4 shipped' with no sign of the quantity already packed but not yet dispatched.", "selector": "[data-testid='ship-panel']", "priority": "LOW"},
+      {"component": "VendorPortal toasts", "issue": "Every toast appeared twice because a second <Toaster> was mounted. FIXED by the tester: removed the page-level Toaster from VendorPortal.jsx.", "selector": "[data-sonner-toast]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Work order detail", "issues": ["The DOWNTIME START field shows a raw ISO string (2026-12-11T06:28:27.211309+00:00).", "Inspection lines use en-IN toLocaleString (11/12/2026, 6:30 am) while other fields use '11 Dec, 12:00 pm'; the formats are mixed."]},
+      {"screen": "Bookings", "issues": ["The conflict toast says 'just booked by someone else' even when the user's own earlier booking holds the slot."]},
+      {"screen": "Dialogs (bookings, visitors, trips, IRN/e-way)", "issues": ["They use the browser's native date and datetime-local pickers, not the shadcn calendar."]},
+      {"screen": "Technician day map", "issues": ["Stat card values (STOPS/DRIVING/DAY ENDS/TIMES) look light grey and low-contrast in the screenshot. Check whether they stay faded after the load animation."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iteration13_features.py", "/app/backend/tests/adhoc_it13_cron.py", "/app/backend/tests/adhoc_it13_probe.py", "/app/backend/tests/ui_setup_iter13.py", "/app/test_reports/pytest/iteration13.xml"],
+  "action_items": [
+    "Make /my-card render offline: render the MyCard route outside ClerkAuthProvider or before Clerk loads, or cache /api/clerk/config, and show the localStorage card when navigator.onLine is false.",
+    "Visitors: let the creator see and cancel visits they registered, e.g. own scope = host_id OR created_by.",
+    "Vendor link: make 'Email link' reuse the current active token, or warn that the copied link will stop working.",
+    "Return 422 instead of 500 for: schedule ?day=bad, einvoice eway_threshold non-numeric, material_passes qty non-numeric.",
+    "Bookings: reject start times earlier than now, not just earlier than the start of the current hour.",
+    "Day route 'best' order: take booked times into account, or default to scheduled order.",
+    "SO page: hide 'Pick, pack & ship' once shipments exist, and show packed-but-not-dispatched quantities in the ship panel.",
+    "Format downtime_start on the work order page.",
+    "logistics._so_lines reads and then rewrites the whole lines array with no version guard. Two shipments of the same SO dispatched at the same time can lose a shipped_qty update. Use $inc on lines.N.shipped_qty or a version check."
+  ],
+  "critical_code_review_comments": [
+    "logistics._so_lines: read-modify-write of sales_orders.lines with no version check, so updates can be lost when two dispatches or returns run at once. sh_dispatch also checks stock before claiming the shipment, so two parallel dispatches of different shipments can overdraw stock.",
+    "field_route.geocode: failed lookups are never cached and all lookups share one global asyncio.Lock. Every request for an address Nominatim cannot find makes up to 4 calls (about 4 s or more) and blocks every tenant's route request while it runs. Cache misses with a TTL.",
+    "facilities_daily uses date.today() (server UTC) for horizons, while visitor and booking windows use IST. Plans and vehicle reminders can fire a day off around midnight IST.",
+    "vis_cancel allows created_by, but the ENTITIES own_field=host_id scoping blocks that path, so the code and the access rules disagree.",
+    "einvoice.set_irn accepts ack_date in any format matching the regex without checking it is a real date, e.g. 2026-13-45 passes.",
+    "facilities.py is 447 lines; OK for now, but consider splitting visitors, maintenance, bookings and fleet into separate modules as they grow."
+  ],
+  "updated_files": ["/app/frontend/src/pages/VendorPortal.jsx (removed duplicate <Toaster>)", "/app/backend/tests/test_iteration13_features.py", "/app/backend/tests/adhoc_it13_cron.py", "/app/backend/tests/adhoc_it13_probe.py", "/app/backend/tests/ui_setup_iter13.py"],
+  "success_rate": {"backend": "100% of the 22 new tests; 121/122 regression (the 1 failure was a test-data artefact, passes once cleaned up); 5 minor validation/scoping bugs found by probes", "frontend": "~92%: all flows work except the /my-card offline render"},
+  "seed_data_creation": "All data I created was TEST_-prefixed and deleted by id: visitors, material passes, equipment, plans, work orders, resources, bookings (including UI booking BKG-00014 on the seeded Board Room), vehicles, trips, items with their stock movements, accounts, invoices and journals, sales orders, shipments, vendors with docs, links and approvals, and tasks. The cron run also processed demo data as designed (e.g. a renewal task for seeded KA01AB4521, which already had reminded.insurance_until set). Org einvoice and id_card settings were saved and restored; einvoice is currently enabled as I found it. Leftover TEST_ vendors (TEST_Test Vendor 92001/30296, TEST_Vendor 8eae66, TEST_Portal Vendor 3777) were not created by me.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: python3 /app/scripts/clerk_tokens.py --ticket, then pytest tests/test_iteration13_features.py -n 0. Sign-in tickets are single-use, so regenerate before every browser session. UI data: python tests/ui_setup_iter13.py (writes /tmp/ui13.json; run with 'clean' to delete). The demo operations user has 4 visits today in Bengaluru, and the road source (OSRM) works. Things to retest: /my-card offline, visitor creator visibility, vendor copy-then-email link, the 500s on bad input. Don't insert raw stock_movements (breaks R-030); use POST /api/inventory/adjust."
+}

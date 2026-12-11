@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import axios from "axios";
 import { CheckCircle2, Circle, FileUp, ShieldCheck } from "lucide-react";
-import { Toaster, toast } from "sonner";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { inputCls } from "@/components/common/FormDialog";
 import { errMsg } from "@/lib/api";
@@ -39,7 +39,6 @@ export default function VendorPortal() {
   const ro = !d.editable;
   return (
     <div className="min-h-screen bg-slate-50">
-      <Toaster richColors position="top-center" />
       <header className="bg-[#0B1220] px-5 py-5 text-white sm:px-10">
         <p className="text-xs font-semibold uppercase tracking-widest text-yellow-400">Vendor registration</p>
         <h1 className="mt-1 text-2xl font-bold sm:text-3xl" data-testid="portal-title">{d.company}</h1>

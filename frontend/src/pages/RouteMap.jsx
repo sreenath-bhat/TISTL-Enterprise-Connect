@@ -21,7 +21,7 @@ export default function RouteMap() {
   const { me } = useApi();
   const [day, setDay] = useState(new Date().toLocaleDateString("en-CA"));
   const [tech, setTech] = useState("");
-  const [order, setOrder] = useState("best");
+  const [order, setOrder] = useState("scheduled");
   const { data, error } = useFetch(`/field/day-route?date=${day}&order=${order}${tech ? `&technician_id=${tech}` : ""}`, [day, tech, order]);
   const dispatcher = ["admin", "support", "operations"].includes(me.user.role);
   const pts = data ? [...(data.depot ? [[data.depot.lat, data.depot.lng]] : []), ...data.stops.map((s) => [s.lat, s.lng])] : [];
@@ -36,7 +36,7 @@ export default function RouteMap() {
           </select>
         )}
         <select value={order} onChange={(e) => setOrder(e.target.value)} className="h-9 rounded-md border border-slate-200 bg-white px-2 text-sm" data-testid="route-order-select">
-          <option value="best">Shortest drive order</option><option value="scheduled">Scheduled time order</option>
+          <option value="scheduled">Booked time order (keeps appointments)</option><option value="best">Shortest drive (ignores booked times)</option>
         </select>
       </PageHeader>
       {error && <ErrorNote text={error} />}

@@ -25,7 +25,7 @@ async def geocode(addr: str):
     if not key:
         return None
     hit = await db.geocache.find_one({"key": key}, {"_id": 0})
-    if hit:
+    if hit and (hit.get("point") or hit.get("at", "") > (datetime.now().astimezone() - timedelta(days=1)).isoformat()):
         return hit.get("point")
     async with _geo_lock:
         point = None
@@ -43,8 +43,7 @@ async def geocode(addr: str):
             if rows:
                 point = {"lat": float(rows[0]["lat"]), "lng": float(rows[0]["lon"])}
                 break
-        if point:
-            await db.geocache.update_one({"key": key}, {"$set": {"key": key, "point": point, "at": now()}}, upsert=True)
+        await db.geocache.update_one({"key": key}, {"$set": {"key": key, "point": point, "at": now()}}, upsert=True)
         return point
 
 
@@ -106,7 +105,7 @@ async def _point(v):
 
 
 @router.get("/field/day-route")
-async def day_route(date: str = Query(...), technician_id: str = "", order: str = "best", onsite: int = 60, start: str = "09:00",
+async def day_route(date: str = Query(...), technician_id: str = "", order: str = "scheduled", onsite: int = 60, start: str = "09:00",
                     member: dict = Depends(current_member)):
     if "support" not in member["plan_modules"]:
         fail(403, "Field service is not part of your subscription plan")
@@ -139,7 +138,7 @@ async def day_route(date: str = Query(...), technician_id: str = "", order: str 
         sched = datetime.fromisoformat(v["scheduled_at"][:16]) if len(v["scheduled_at"]) >= 16 else None
         arrive = clock
         if sched and arrive < sched and order != "best":
-            clock = sched
+            clock = arrive = sched
         stops.append({"seq": n + 1, "id": v["id"], "number": v["number"], "account_name": v.get("account_name", ""), "site_address": v.get("site_address", ""),
                       "problem": v.get("problem", ""), "status": v["status"], "scheduled_at": v["scheduled_at"], "lat": p["lat"], "lng": p["lng"],
                       "leg_km": lg["km"] if lg else 0, "leg_minutes": lg["minutes"] if lg else 0, "eta": arrive.strftime("%H:%M"),

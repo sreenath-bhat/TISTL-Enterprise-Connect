@@ -1,4 +1,5 @@
 import re
+from datetime import datetime
 
 from fastapi import APIRouter, Depends
 
@@ -39,7 +40,10 @@ async def put_settings(body: dict, member: dict = Depends(current_member)):
         if k in body:
             s[k] = bool(body[k])
     if "eway_threshold" in body:
-        s["eway_threshold"] = max(0, float(body["eway_threshold"] or 0))
+        try:
+            s["eway_threshold"] = max(0, float(body["eway_threshold"] or 0))
+        except (TypeError, ValueError):
+            fail(422, "Threshold must be a number")
     await db.organizations.update_one({"tenant_id": tenant()}, {"$set": {"einvoice": s}})
     await audit(member, "einvoice_settings", "organizations", tenant(), f"irn={s['einvoice_enabled']} ewb={s['eway_enabled']}")
     return s
@@ -107,8 +111,10 @@ async def set_irn(iid: str, body: dict, member: dict = Depends(current_member)):
         fail(422, "IRN must be the 64-character code from the IRP")
     if not re.fullmatch(r"[0-9]{12,20}", ack):
         fail(422, "Acknowledgement number must be 12-20 digits")
-    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?", ack_dt):
-        fail(422, "Acknowledgement date is required")
+    try:
+        datetime.fromisoformat(ack_dt)
+    except ValueError:
+        fail(422, "Acknowledgement date is required (YYYY-MM-DD)")
     if await db.invoices.find_one({"tenant_id": tenant(), "irn": irn, "id": {"$ne": iid}}, {"_id": 1}):
         fail(409, "This IRN is already recorded on another invoice")
     qr = (body.get("signed_qr") or "").strip()[:4000]

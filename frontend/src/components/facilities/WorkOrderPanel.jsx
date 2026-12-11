@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { inputCls } from "@/components/common/FormDialog";
 import { Panel } from "@/components/common/ui";
 import { errMsg, useApi, useFetch } from "@/lib/api";
+import { fdatetime } from "@/lib/format";
 
 function Spares({ rec, reload }) {
   const { api } = useApi();
@@ -52,7 +53,7 @@ export default function WorkOrderPanel({ rec, reload }) {
             <Button size="sm" className="bg-yellow-400 text-slate-900 hover:bg-yellow-300" onClick={inspect} data-testid="wo-inspect-button">Record inspection</Button>
           </div>
         )}
-        {(rec.inspections || []).map((x, i) => <p key={i} className={x.passed ? "text-emerald-700" : "text-red-700"} data-testid={`wo-inspection-${i}`}>{x.passed ? "Passed" : "Failed"} · {x.by} · {new Date(x.at).toLocaleString("en-IN")}{x.notes ? ` — ${x.notes}` : ""}</p>)}
+        {(rec.inspections || []).map((x, i) => <p key={i} className={x.passed ? "text-emerald-700" : "text-red-700"} data-testid={`wo-inspection-${i}`}>{x.passed ? "Passed" : "Failed"} · {x.by} · {fdatetime(x.at)}{x.notes ? ` — ${x.notes}` : ""}</p>)}
         {rec.downtime_hours !== undefined && <p className="text-slate-600">Downtime: {rec.downtime_hours} h</p>}
       </div>
     </Panel>

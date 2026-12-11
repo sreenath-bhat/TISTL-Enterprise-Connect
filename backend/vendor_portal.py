@@ -32,11 +32,17 @@ async def create_link(vid: str, request: Request, body: dict | None = None, memb
     if v["status"] not in OPEN:
         fail(409, "Links can only be sent while the vendor is being onboarded")
     email = (body.get("email") or v.get("email") or "").strip().lower()
-    token = secrets.token_urlsafe(32)
-    exp = (datetime.now(timezone.utc) + timedelta(days=LINK_DAYS)).isoformat()
-    await db.vendor_links.update_many({"tenant_id": tenant(), "vendor_id": vid, "status": "active"}, {"$set": {"status": "replaced"}})
-    await db.vendor_links.insert_one({"id": new_id(), "tenant_id": tenant(), "vendor_id": vid, "token_hash": _hash(token), "status": "active", "expires_at": exp,
-                                      "created_by": member["user_id"], "created_at": now(), "email": email})
+    token = (body.get("token") or "").strip()
+    reuse = token and await db.vendor_links.find_one({"tenant_id": tenant(), "vendor_id": vid, "status": "active", "token_hash": _hash(token),
+                                                       "expires_at": {"$gt": datetime.now(timezone.utc).isoformat()}}, {"_id": 0})
+    if reuse:
+        exp = reuse["expires_at"]
+    else:
+        token = secrets.token_urlsafe(32)
+        exp = (datetime.now(timezone.utc) + timedelta(days=LINK_DAYS)).isoformat()
+        await db.vendor_links.update_many({"tenant_id": tenant(), "vendor_id": vid, "status": "active"}, {"$set": {"status": "replaced"}})
+        await db.vendor_links.insert_one({"id": new_id(), "tenant_id": tenant(), "vendor_id": vid, "token_hash": _hash(token), "status": "active", "expires_at": exp,
+                                          "created_by": member["user_id"], "created_at": now(), "email": email})
     from billing import app_url
     url = f"{app_url(request)}/vendor-onboarding/{token}"
     sent = None
@@ -51,7 +57,17 @@ async def create_link(vid: str, request: Request, body: dict | None = None, memb
                      f"<p>The link is private to your company and works for {LINK_DAYS} days.</p>", url, "Complete registration")
         sent = await send_email(to=email, subject=f"Vendor registration for {org.get('name', '')}", html=html)
     await audit(member, "onboarding_link", "vendors", vid, f"emailed {email}" if body.get("send_email") else "link created")
-    return {"url": url, "expires_at": exp, "emailed": bool(sent), "email": email}
+    return {"url": url, "expires_at": exp, "emailed": bool(sent), "email": email, "reused": bool(reuse)}
+
+
+@router.get("/vendors/{vid}/onboarding-link")
+async def link_status(vid: str, member: dict = Depends(current_member)):
+    if member["role"] not in PROCURE:
+        fail(403, "Not allowed")
+    await get_doc("vendors", vid)
+    ln = await db.vendor_links.find_one({"tenant_id": tenant(), "vendor_id": vid, "status": "active", "expires_at": {"$gt": datetime.now(timezone.utc).isoformat()}},
+                                        {"_id": 0, "expires_at": 1, "created_at": 1, "email": 1})
+    return {"active": bool(ln), **(ln or {})}
 
 
 async def _link(token: str, view=False):

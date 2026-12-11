@@ -64,7 +64,7 @@ function FieldGrid({ rec }) {
           <dd className="mt-1 text-sm text-slate-800" data-testid={`field-${k}`}>
             {/amount|value|total|budget|price|cost|balance|debit|credit|applied|refund|limit|adjusted|ctc/.test(k) && typeof v === "number" ? <span className="font-num">{inr(v)}</span>
               : k === "labour_rate" && typeof v === "number" ? inr(v) : /_rate$|_pct$/.test(k) && typeof v === "number" ? `${v}%` : k === "scan_confidence" ? `${Math.round(v * 100)}%`
-              : typeof v === "boolean" ? (v ? "Yes" : "No") : /_at$/.test(k) ? fdatetime(v) : /^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? fdate(v) : String(v)}
+              : typeof v === "boolean" ? (v ? "Yes" : "No") : /_at$|_start$|_end$/.test(k) && /T\d{2}:\d{2}:\d{2}/.test(String(v)) ? fdatetime(v) : /_at$/.test(k) ? fdatetime(v) : /^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? fdate(v) : String(v)}
           </dd>
         </div>
       ))}

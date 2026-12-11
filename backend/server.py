@@ -78,7 +78,7 @@ async def ensure_indexes():
 
 @app.exception_handler(DuplicateKeyError)
 async def duplicate_key(request: Request, exc: DuplicateKeyError):
-    msg = "That time slot was just booked by someone else — pick another time" if "slot" in str(exc) else "This record already exists"
+    msg = "That time slot is already booked — pick another time" if "slot" in str(exc) else "This record already exists"
     return JSONResponse(status_code=409, content={"detail": msg})
 
 

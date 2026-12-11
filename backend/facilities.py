@@ -18,9 +18,20 @@ def ist_now() -> str:
     return datetime.now(IST).strftime("%Y-%m-%dT%H:%M")
 
 
+def ist_today() -> date:
+    return datetime.now(IST).date()
+
+
+def _num(v, label):
+    try:
+        return r2(v)
+    except (TypeError, ValueError):
+        fail(422, f"{label} must be a number")
+
+
 ENTITIES.update({
     "visitors": dict(module="facilities", prefix="VIS", required=["visitor_name", "phone", "host_id", "purpose", "valid_from", "valid_until"],
-                     search=["number", "visitor_name", "company", "host_name", "pass_code", "phone"], roles=(ALL, ALL), own=ALL - FAC, own_field="host_id",
+                     search=["number", "visitor_name", "company", "host_name", "pass_code", "phone"], roles=(ALL, ALL), own=ALL - FAC, own_field="host_id", own_alt="created_by",
                      status="pending_approval", editable={"pending_approval"}),
     "material_passes": dict(module="facilities", prefix="MGP", required=["item_description", "qty", "direction"], search=["number", "item_description", "party_name", "visitor_name"],
                             roles=(FAC, FAC), status="issued", editable=set()),
@@ -78,7 +89,7 @@ async def prepare_facilities(entity, doc, member, creating):
         if creating and doc["host_id"] == member["user_id"]:
             doc.update(status="approved", approved_by=member.get("name", ""), approved_at=now())
     elif entity == "material_passes":
-        doc["qty"] = r2(doc["qty"])
+        doc["qty"] = _num(doc["qty"], "Quantity")
         if doc["qty"] <= 0:
             fail(422, "Quantity must be more than zero")
         if doc["direction"] not in {"out", "in"}:
@@ -118,7 +129,7 @@ async def prepare_facilities(entity, doc, member, creating):
             e = e.replace(minute=e.minute - e.minute % SLOT_MIN) + timedelta(minutes=SLOT_MIN)
         if e <= s or e - s > timedelta(days=14):
             fail(422, "End must be after start and within 14 days")
-        if s.strftime("%Y-%m-%dT%H:%M") < ist_now()[:14] + "00":
+        if s.strftime("%Y-%m-%dT%H:%M") < ist_now():
             fail(422, "Bookings must start in the future")
         doc.update(start_at=s.strftime("%Y-%m-%dT%H:%M"), end_at=e.strftime("%Y-%m-%dT%H:%M"), resource_name=res["name"], resource_type=res["resource_type"],
                    slots=_slots(res["id"], s, e), status="pending_approval" if res.get("requires_approval") else "confirmed")
@@ -203,7 +214,7 @@ async def mat_return(d, b, m):
         fail(409, "This material is not returnable")
     if d["status"] not in {"issued", "partially_returned", "overdue"}:
         fail(409, "This pass is already closed")
-    qty = r2(b.get("qty"))
+    qty = _num(b.get("qty"), "Quantity")
     bal = r2(d["qty"] - d.get("returned_qty", 0))
     if qty <= 0:
         fail(422, "Return quantity must be more than zero")
@@ -411,7 +422,10 @@ async def gate_lookup(code: str, member: dict = Depends(current_member)):
 async def schedule(rid: str, day: str, member: dict = Depends(current_member)):
     access("resources", member)
     await get_doc("resources", rid)
-    nxt = (date.fromisoformat(day) + timedelta(days=1)).isoformat()
+    try:
+        nxt = (date.fromisoformat(day) + timedelta(days=1)).isoformat()
+    except ValueError:
+        fail(422, "day must be YYYY-MM-DD")
     rows = await db.bookings.find({"tenant_id": tenant(), "resource_id": rid, "status": {"$in": ["pending_approval", "confirmed", "checked_in"]},
                                    "start_at": {"$lt": nxt}, "end_at": {"$gt": day}}, {"_id": 0, "start_at": 1, "end_at": 1, "status": 1, "created_by_name": 1, "number": 1}).to_list(200)
     return {"day": day, "busy": rows}
@@ -419,7 +433,7 @@ async def schedule(rid: str, day: str, member: dict = Depends(current_member)):
 
 async def facilities_daily():
     n = {"work_orders": 0, "passes_expired": 0, "materials_overdue": 0, "vehicle_reminders": 0}
-    horizon = (date.today() + timedelta(days=3)).isoformat()
+    horizon = (ist_today() + timedelta(days=3)).isoformat()
     for p in await db.maintenance_plans.find({"status": "active", "next_due": {"$lte": horizon}}, {"_id": 0}).to_list(5000):
         set_tenant(p["tenant_id"])
         due = p["next_due"]
@@ -433,7 +447,7 @@ async def facilities_daily():
     n["passes_expired"] = res.modified_count
     res = await db.material_passes.update_many({"returnable": True, "status": {"$in": ["issued", "partially_returned"]}, "return_due": {"$lt": today()}}, {"$set": {"status": "overdue"}})
     n["materials_overdue"] = res.modified_count
-    soon = (date.today() + timedelta(days=15)).isoformat()
+    soon = (ist_today() + timedelta(days=15)).isoformat()
     for v in await db.vehicles.find({"$or": [{k: {"$lte": soon, "$nin": [None, ""]}} for k, _ in DOCS]}, {"_id": 0}).to_list(5000):
         set_tenant(v["tenant_id"])
         for k, label in DOCS:

@@ -42,12 +42,22 @@ async def prepare_logistics(entity, doc, member, creating):
         lines.append({"line_index": i, "item_id": sl.get("item_id"), "sku": sl.get("sku", ""), "description": sl.get("description", ""), "qty": qty})
     if not lines:
         fail(422, "Nothing left to ship on this order")
+    if creating:
+        await db.sales_orders.update_one({"id": so["id"]}, {"$set": {"has_shipments": True}})
     doc.update(lines=lines, so_number=so["number"], account_id=so["account_id"], account_name=so.get("account_name", ""), warehouse_name=wh["name"],
                packages=int(doc.get("packages") or 1))
 
 
 async def _so_lines(so_id, lines, sign):
-    so = await get_doc("sales_orders", so_id)
+    for _ in range(5):
+        so = await get_doc("sales_orders", so_id)
+        if await _so_apply(so, lines, sign):
+            return
+    fail(409, "The sales order is busy; please retry")
+
+
+async def _so_apply(so, lines, sign):
+    so_id = so["id"]
     sl = so["lines"]
     for l in lines:
         sl[l["line_index"]]["shipped_qty"] = r2(sl[l["line_index"]].get("shipped_qty", 0) + sign * l["qty"])
@@ -55,7 +65,8 @@ async def _so_lines(so_id, lines, sign):
     upd = {"lines": sl, "status": "fulfilled" if full and sign > 0 else ("confirmed" if so["status"] == "fulfilled" and sign < 0 else so["status"])}
     if upd["status"] == "fulfilled":
         upd.update(fulfilled_at=now(), warehouse_id=so.get("warehouse_id"))
-    await db.sales_orders.update_one({"id": so_id}, {"$set": upd, "$inc": {"version": 1}})
+    res = await db.sales_orders.update_one({"id": so_id, "version": so["version"]}, {"$set": upd, "$inc": {"version": 1}})
+    return res.modified_count == 1
 
 
 async def sh_dispatch(d, b, m):
@@ -64,17 +75,24 @@ async def sh_dispatch(d, b, m):
     carrier = (b.get("carrier") or d.get("carrier") or "").strip()
     if not carrier:
         fail(422, "Carrier or vehicle is required")
-    tracked = []
-    for l in d["lines"]:
-        if l.get("item_id") and (await get_doc("items", l["item_id"])).get("track_stock", True):
-            if await stock_levels(l["item_id"], d["warehouse_id"]) < l["qty"]:
-                fail(422, f"Not enough {l['sku'] or l['description']} in {d['warehouse_name']}")
-            tracked.append(l)
     claimed = await db.shipments.find_one_and_update({"id": d["id"], "status": "packed", "version": d["version"]}, {"$set": {"status": "dispatching"}})
     if not claimed:
         fail(409, "Shipment was changed by someone else; reload and retry")
-    for l in tracked:
-        await move_stock(l["item_id"], d["warehouse_id"], -l["qty"], "sale_issue", d["number"], m)
+    tracked, done = [], []
+    try:
+        for l in d["lines"]:
+            if l.get("item_id") and (await get_doc("items", l["item_id"])).get("track_stock", True):
+                tracked.append(l)
+        for l in tracked:
+            if await stock_levels(l["item_id"], d["warehouse_id"]) < l["qty"]:
+                fail(422, f"Not enough {l['sku'] or l['description']} in {d['warehouse_name']}")
+            await move_stock(l["item_id"], d["warehouse_id"], -l["qty"], "sale_issue", d["number"], m)
+            done.append(l)
+    except Exception:
+        for l in done:
+            await move_stock(l["item_id"], d["warehouse_id"], l["qty"], "sale_return", d["number"], m)
+        await db.shipments.update_one({"id": d["id"]}, {"$set": {"status": "packed"}})
+        raise
     await _so_lines(d["sales_order_id"], d["lines"], 1)
     return await save("shipments", {**d, "status": "dispatching"}, m, "dispatch", {"status": "dispatched", "carrier": carrier, "tracking_no": (b.get("tracking_no") or d.get("tracking_no") or "").strip(),
                                                                                   "vehicle_no": (b.get("vehicle_no") or "").strip().upper(), "dispatched_at": now(), "stock_issued": [l["line_index"] for l in tracked]})

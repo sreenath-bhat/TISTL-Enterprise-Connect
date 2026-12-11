@@ -74,6 +74,9 @@ function App() {
   return (
     <div className="App">
       <BrowserRouter>
+        <Routes>
+        <Route path="/my-card" element={<MyCard />} />
+        <Route path="*" element={
         <ClerkAuthProvider>
           <Routes>
             <Route path="/" element={<Home />} />
@@ -83,7 +86,6 @@ function App() {
             <Route path="/sign-up/*" element={<AuthPage><SignUp routing="path" path="/sign-up" signInUrl="/sign-in" /></AuthPage>} />
             <Route path="/verify/id/:token" element={<VerifyId />} />
             <Route path="/vendor-onboarding/:token" element={<VendorPortal />} />
-            <Route path="/my-card" element={<MyCard />} />
             <Route path="/print/id-card/:id" element={<Protected><IdCardPrint /></Protected>} />
             <Route path="/app" element={<Protected><AppShell /></Protected>}>
               <Route index element={<Dashboard />} />
@@ -119,6 +121,8 @@ function App() {
           </Routes>
           <Toaster richColors position="top-right" />
         </ClerkAuthProvider>
+        } />
+        </Routes>
       </BrowserRouter>
     </div>
   );

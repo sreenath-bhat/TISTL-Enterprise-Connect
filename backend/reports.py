@@ -201,7 +201,7 @@ async def r_reorder(q):
 
 
 async def r_movements(q):
-    out = [{"movement": m["number"], "sku": m["sku"], "warehouse": m["warehouse_name"], "date": m["date"], "type": m["type"], "qty": m["qty"],
+    out = [{"movement": m.get("number", ""), "sku": m.get("sku", ""), "warehouse": m.get("warehouse_name", ""), "date": m["date"], "type": m["type"], "qty": m["qty"],
             "reference": m.get("reference", "")} for m in await _all("stock_movements", _rng(q, "date"), sort="created_at")]
     return ["movement", "sku", "warehouse", "date", "type", "qty", "reference"], out, []
 

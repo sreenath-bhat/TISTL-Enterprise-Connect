@@ -713,6 +713,8 @@ def access(entity: str, member: dict, write=False, create=False) -> dict:
     if member["role"] not in e.get("own", set()):
         return {}
     own = {e.get("own_field", "created_by"): member.get(e.get("own_value", "user_id")) or "__none__"}
+    if e.get("own_alt"):
+        own = {"$or": [own, {e["own_alt"]: member.get("user_id") or "__none__"}]}
     if e.get("team_field") and member.get("email"):
         return {"$or": [own, {e["team_field"]: member["email"]}]}
     return own
