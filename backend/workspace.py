@@ -276,6 +276,9 @@ async def build_inbox(member):
         v = x["published"]["doc_version"]
         if not await db.doc_acks.find_one({"_id": f"{x['id']}:{v}:{uid}"}):
             add("acknowledgement", f"Read & acknowledge: {x['title']}", f"/app/library_documents/{x['id']}", x.get("ack_due"), f"v{v}")
+    for x in await db.alerts.find({"tenant_id": t, "user_id": uid, "read": False}, {"_id": 0}).sort("at", -1).to_list(30):
+        add("alert", x["title"], x["link"], None, x.get("detail", ""), x["kind"] in {"visitor_arrival", "sla_breach"})
+        out[-1]["alert_id"] = x["id"]
     out.sort(key=lambda i: (not i["urgent"], not i["overdue"], i["due"] or "9999"))
     return {"items": out, "counts": {k: sum(1 for i in out if i["kind"] == k) for k in {i["kind"] for i in out}}, "overdue": sum(i["overdue"] for i in out)}
 

@@ -363,17 +363,20 @@ async def bank_summary(member: dict = Depends(require_role("admin", "finance")))
 
 # ---------- Project billing ----------
 async def ms_complete(d, b, m):
-    if d["status"] != "planned":
+    if d["status"] not in {"planned", "rework"}:
         fail(409, "Milestone already completed")
     return await save("project_milestones", d, m, "complete", {"status": "completed", "completed_on": today()})
 
 
 async def ms_invoice(d, b, m):
-    if d["status"] != "completed":
+    p = await get_doc("projects", d["project_id"])
+    if p.get("customer_acceptance_required") and d["status"] != "accepted":
+        fail(409, "The customer must accept this milestone before it is invoiced")
+    if d["status"] not in {"completed", "accepted"}:
         fail(409, "Complete the milestone before invoicing")
     if not d.get("account_id"):
         fail(422, "Project has no client account")
-    claimed = await db.project_milestones.find_one_and_update({"id": d["id"], "status": "completed"}, {"$set": {"status": "invoicing"}})
+    claimed = await db.project_milestones.find_one_and_update({"id": d["id"], "status": d["status"]}, {"$set": {"status": "invoicing"}})
     if not claimed:
         fail(409, "Milestone already invoiced")
     try:
@@ -381,7 +384,7 @@ async def ms_invoice(d, b, m):
                                         "lines": [{"description": f"Milestone: {d['name']}", "hsn": "998314", "qty": 1, "rate": d["amount"], "gst_rate": 18}],
                                         "due_date": (date.today() + timedelta(days=30)).isoformat()}, m)
     except Exception:
-        await db.project_milestones.update_one({"id": d["id"]}, {"$set": {"status": "completed"}})
+        await db.project_milestones.update_one({"id": d["id"]}, {"$set": {"status": d["status"]}})
         raise
     return await save("project_milestones", {**d, "status": "invoicing"}, m, "invoice", {"status": "invoiced", "invoice_id": inv["id"], "invoice_number": inv["number"]})
 
@@ -405,13 +408,13 @@ async def project_financials(pid: str, member: dict = Depends(current_member)):
     unbilled = r2(sum(x["hours"] for x in ts if x["status"] == "approved" and x.get("billable")))
     return {"budget": r2(p.get("budget", 0)), "revenue": revenue, "outstanding": r2(sum(i["balance"] for i in invs)), "labour_cost": labour, "expenses": expenses,
             "margin": r2(revenue - labour - expenses), "margin_pct": r2((revenue - labour - expenses) / revenue * 100) if revenue else 0,
-            "unbilled_hours": unbilled, "milestones_pending": r2(sum(x["amount"] for x in ms if x["status"] in {"planned", "completed"})), "cost_rate": cost_rate}
+            "unbilled_hours": unbilled, "milestones_pending": r2(sum(x["amount"] for x in ms if x["status"] in {"planned", "completed", "awaiting_acceptance", "accepted", "rework"})), "cost_rate": cost_rate}
 
 
 # ---------- SLA escalation ----------
 async def run_sla(run_id: str):
     stamp, n = now(), 0
-    for tk in await db.tickets.find({"status": {"$in": ["open", "pending"]}, "$or": [
+    for tk in await db.tickets.find({"status": "open", "sla_paused": {"$ne": True}, "$or": [
             {"sla_level": {"$in": [None, 0]}, "first_response_at": None, "first_response_due": {"$lt": stamp}},
             {"sla_level": {"$in": [None, 0, 1]}, "resolution_due": {"$lt": stamp}}]}, {"_id": 0}).to_list(5000):
         set_tenant(tk["tenant_id"])
@@ -424,6 +427,8 @@ async def run_sla(run_id: str):
             await audit({"user_id": "system", "name": "SLA monitor"}, "sla_escalated", "tickets", tk["id"],
                         f"level {level}: {'resolution' if level == 2 else 'first response'} overdue; priority {tk['priority']} → {bump}")
             n += 1
+            from release_b import escalated
+            await escalated(tk, level)
     await db.cron_runs.update_one({"_id": run_id}, {"$set": {"result": {"escalated": n}}})
 
 

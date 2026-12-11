@@ -548,14 +548,16 @@ class TestPayroll:
         CREATED["payroll_runs"].append(run["id"])
         if not run.get("employees"):
             pytest.skip("no employees in payroll run")
+        assert act(h, "payroll_runs", run["id"], "submit").status_code == 200
+        f = c["finance"]
         MDB.organizations.update_one({"tenant_id": TEN}, {"$set": {"books_locked_until": "2019-12-31"}})
-        r = act(h, "payroll_runs", run["id"], "finalize")
+        r = act(f, "payroll_runs", run["id"], "finalize")
         assert r.status_code == 422 and "locked" in r.text, r.text
         got = MDB.payroll_runs.find_one({"id": run["id"]})
-        assert got["status"] == "draft" and not got.get("journal_id")
+        assert got["status"] == "submitted" and not got.get("journal_id")
         assert MDB.payslips.count_documents({"run_id": run["id"], "status": "final"}) == 0
         MDB.organizations.update_one({"tenant_id": TEN}, {"$set": {"books_locked_until": S["orig_lock"]}})
-        rs = parallel(lambda: act(h, "payroll_runs", run["id"], "finalize"), lambda: act(c["admin"], "payroll_runs", run["id"], "finalize"))
+        rs = parallel(lambda: act(f, "payroll_runs", run["id"], "finalize"), lambda: act(c["admin"], "payroll_runs", run["id"], "finalize"))
         assert sorted(x.status_code for x in rs) == [200, 409], [x.text for x in rs]
         assert MDB.journals.count_documents({"tenant_id": TEN, "reference": run["number"]}) <= 1
         got = MDB.payroll_runs.find_one({"id": run["id"]})

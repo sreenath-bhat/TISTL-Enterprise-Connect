@@ -82,6 +82,7 @@ export default function ProjectDetail({ rec, reload }) {
           ))}
         </div>
       </Panel>
+      <ScopeChanges rec={rec} />
       <Panel title="Time entries">
         <DataTable testid="project-timesheets-table" rows={time.data?.items} columns={RESOURCES.timesheets.columns} onRowClick={(r) => nav(`/app/timesheets/${r.id}`)} />
       </Panel>
@@ -90,5 +91,22 @@ export default function ProjectDetail({ rec, reload }) {
         fields={RESOURCES.tasks.fields.filter((f) => f.key !== "project_id")}
         onSubmit={async (f) => { await api.post("/v1/tasks", { ...f, project_id: rec.id }); toast.success("Task added"); tasks.reload(); reload(); }} />
     </>
+  );
+}
+
+function ScopeChanges({ rec }) {
+  const nav = useNavigate();
+  const { me } = useApi();
+  const pcr = useFetch(me.permissions.project_changes?.read ? `/v1/project_changes?project_id=${rec.id}&limit=50` : null);
+  if (!me.permissions.project_changes?.read) return null;
+  return (
+    <Panel title="Scope changes" testid="project-scope-changes" action={<Button size="sm" variant="outline" onClick={() => nav(`/app/project_changes?project_id=${rec.id}`)} data-testid="project-scope-new">Raise change</Button>}>
+      <DataTable testid="project-changes-table" rows={pcr.data?.items} columns={RESOURCES.project_changes.columns} onRowClick={(r) => nav(`/app/project_changes/${r.id}`)} />
+      {(rec.change_log || []).map((c, i) => (
+        <p key={i} className="border-t border-slate-100 px-5 py-2 text-xs text-slate-600" data-testid={`project-change-log-${i}`}>
+          {c.number} {c.title}: budget {num(c.before.budget)} → {num(c.after.budget)}{c.before.end_date ? `, due ${fdate(c.before.end_date)} → ${fdate(c.after.end_date)}` : ""} · approved by {c.approved_by} {fdate(c.at)}
+        </p>
+      ))}
+    </Panel>
   );
 }

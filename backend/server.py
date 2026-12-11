@@ -46,6 +46,7 @@ import einvoice  # noqa: E402
 import facilities  # noqa: E402
 import logistics  # noqa: E402,F401
 import reception  # noqa: E402
+import release_b  # noqa: E402
 from logic import (access, can_read, entity_or_404, ACTIONS, ENTITIES, FILTERS, PROTECTED, apply_decision, fail, get_doc, insert, move_stock, prepare,  # noqa: E402
                    record_payment, roles_for, save)
 import reports  # noqa: E402
@@ -507,6 +508,7 @@ app.include_router(vendor_portal.router)
 app.include_router(einvoice.router)
 app.include_router(facilities.router)
 app.include_router(reception.router)
+app.include_router(release_b.router)
 app.include_router(api)
 app.include_router(clerk_router)
 app.add_middleware(CORSMiddleware, allow_credentials=False, allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),

@@ -286,7 +286,9 @@ async def verify_checkin(d, b, m):
     seq = (await db.counters.find_one_and_update({"_id": f"{tenant()}:VP:{start.date()}"}, {"$inc": {"seq": 1}}, upsert=True, return_document=True))["seq"]
     d["pass_number"] = f"VP-{start.strftime('%y%m%d')}-{seq:04d}"
     await db.visitors.update_one({"id": d["id"]}, {"$set": {"pass_number": d["pass_number"]}})
-    return d
+    from release_b import visitor_arrived
+    await visitor_arrived(d)
+    return await get_doc("visitors", d["id"])
 
 
 async def send_invite(d, b, m):

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Lock, Star } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { inputCls } from "@/components/common/FormDialog";
+import FormDialog, { inputCls } from "@/components/common/FormDialog";
 import { PageHeader, Panel, slaOf, StatusBadge } from "@/components/common/ui";
 import { errMsg, useApi, useFetch } from "@/lib/api";
 import { fdatetime, label } from "@/lib/format";
@@ -13,6 +13,7 @@ export default function TicketDetail({ rec, reload }) {
   const [msg, setMsg] = useState("");
   const [internal, setInternal] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [ask, setAsk] = useState(null);
   const agent = me.user.role !== "member";
   const kb = useFetch(me.permissions.kb_articles?.read ? `/v1/kb_articles?q=${encodeURIComponent(rec.category || rec.subject.split(" ")[0] || "")}&limit=3` : null);
   const act = async (name, body = {}) => {
@@ -22,13 +23,10 @@ export default function TicketDetail({ rec, reload }) {
       toast.success(name === "reply" ? "Reply sent" : label(name));
       if (name === "reply") setMsg("");
       reload();
-    } catch (e) { toast.error(errMsg(e)); } finally { setBusy(false); }
+    } catch (e) { toast.error(errMsg(e)); if (ask) throw e; } finally { setBusy(false); }
   };
   const sla = slaOf(rec);
   const closed = ["resolved", "closed"].includes(rec.status);
-  const setStatus = async (status) => {
-    try { await api.patch(`/v1/tickets/${rec.id}`, { status, version: rec.version }); reload(); } catch (e) { toast.error(errMsg(e)); }
-  };
   return (
     <>
       <PageHeader eyebrow={`Ticket · ${rec.number}`} title={rec.subject} subtitle={[rec.account_name || "Unlinked customer", label(rec.channel), rec.queue].filter(Boolean).join(" · ")}>
@@ -37,11 +35,15 @@ export default function TicketDetail({ rec, reload }) {
         <StatusBadge value={sla} testid="ticket-sla" />
         {agent && !closed && (
           <>
-            {rec.status !== "pending" && <Button size="sm" variant="outline" onClick={() => setStatus("pending")} data-testid="ticket-pending-button">Waiting on customer</Button>}
+            {rec.status === "open" && <Button size="sm" variant="outline" onClick={() => setAsk({ name: "pause", title: "Put on hold (SLA paused)", label: "What are you waiting for from the customer?" })} data-testid="ticket-pending-button">Waiting on customer</Button>}
+            {rec.status === "pending" && <Button size="sm" variant="outline" disabled={busy} onClick={() => act("resume")} data-testid="ticket-resume-button">Resume SLA</Button>}
             <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700" disabled={busy} onClick={() => act("resolve")} data-testid="ticket-resolve-button">Resolve</Button>
           </>
         )}
-        {closed && <Button size="sm" variant="outline" onClick={() => act("reopen")} data-testid="ticket-reopen-button">Reopen</Button>}
+        {closed && <Button size="sm" variant="outline" onClick={() => setAsk({ name: "reopen", title: "Reopen ticket", label: "Why is it being reopened?" })} data-testid="ticket-reopen-button">Reopen</Button>}
+        {rec.status === "resolved" && <Button size="sm" variant="outline" disabled={busy} onClick={() => act("close")} data-testid="ticket-close-button">Close</Button>}
+        {ask && <FormDialog open onOpenChange={(o) => !o && setAsk(null)} title={ask.title} testid={`ticket-${ask.name}`} fields={[{ key: "reason", label: ask.label, type: "textarea", required: true }]}
+          onSubmit={async (b) => { await act(ask.name, b); setAsk(null); }} />}
       </PageHeader>
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
@@ -79,6 +81,9 @@ export default function TicketDetail({ rec, reload }) {
               <div className="flex justify-between"><dt className="text-slate-500">First responded</dt><dd>{fdatetime(rec.first_response_at)}</dd></div>
               <div className="flex justify-between"><dt className="text-slate-500">Resolution due</dt><dd data-testid="ticket-resolution-due">{fdatetime(rec.resolution_due)}</dd></div>
               <div className="flex justify-between"><dt className="text-slate-500">Resolved</dt><dd>{fdatetime(rec.resolved_at)}</dd></div>
+              <div className="flex justify-between"><dt className="text-slate-500">Clock</dt><dd data-testid="ticket-sla-calendar">{rec.sla_paused ? "Paused — waiting on customer" : rec.sla_calendar === "24x7" ? "24 × 7" : "Business hours"}</dd></div>
+              {(rec.pause_log || []).map((p, i) => <p key={i} className="text-xs text-slate-500" data-testid={`ticket-pause-${i}`}>On hold {fdatetime(p.paused_at)}{p.resumed_at ? ` → ${fdatetime(p.resumed_at)}` : " (now)"} · {p.reason}</p>)}
+              {(rec.reopen_log || []).map((p, i) => <p key={i} className="text-xs text-slate-500" data-testid={`ticket-reopen-${i}`}>Reopened {fdatetime(p.at)} by {p.by} ({p.policy === "restart" ? "fresh SLA" : "SLA continued"}) · {p.reason}</p>)}
             </dl>
           </Panel>
           {closed && (!agent || rec.created_by === me.user.user_id || me.user.role === "admin") && (

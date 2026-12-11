@@ -102,7 +102,7 @@ async def send_email(*, to: str, subject: str, html: str):
     return None
 
 
-def _wrap(title: str, body_html: str, cta_url: str, cta: str) -> str:
+def _wrap(title: str, body_html: str, cta_url: str = "", cta: str = "") -> str:
     brand = escape(os.environ["EMAIL_FROM_NAME"])
     return (f'<table role="presentation" width="100%" style="background:#0B1220;padding:24px 0"><tr><td align="center">'
             f'<table role="presentation" width="560" style="background:#ffffff;border-radius:10px;font-family:Arial,sans-serif;color:#0F172A">'

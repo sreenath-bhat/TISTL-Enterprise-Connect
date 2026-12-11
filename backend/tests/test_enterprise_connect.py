@@ -283,7 +283,8 @@ class TestTickets:
         assert all(not x["internal"] for x in th) and len(th) == 1
         assert act(s, "tickets", t["id"], "resolve").json()["status"] == "resolved"
         assert act(m, "tickets", t["id"], "rate", {"rating": 5}).json()["csat"] == 5
-        assert act(m, "tickets", t["id"], "reopen").json()["status"] == "open"
+        assert act(m, "tickets", t["id"], "reopen").status_code == 422
+        assert act(m, "tickets", t["id"], "reopen", {"reason": "still broken"}).json()["status"] == "open"
         others = [x for x in items(m, "tickets") if x["created_by"] != m.get("/me").json()["user"]["user_id"]]
         assert others == []
 

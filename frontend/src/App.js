@@ -33,6 +33,8 @@ import Gate from "@/pages/Gate";
 import VendorPortal from "@/pages/VendorPortal";
 import MyCard from "@/pages/MyCard";
 import PublicVisit from "@/pages/reception/PublicVisit";
+import MilestoneAccept from "@/pages/MilestoneAccept";
+import SupportSettings from "@/pages/SupportSettings";
 import ReceptionDesk from "@/pages/reception/ReceptionDesk";
 import { Kiosk, VerifyVisit, VisitorPassPrint } from "@/pages/reception/PassPrint";
 import MyVisits from "@/pages/MyVisits";
@@ -95,6 +97,7 @@ function App() {
             <Route path="/visit/invite/:token" element={<PublicVisit />} />
             <Route path="/visit/:siteToken" element={<PublicVisit />} />
             <Route path="/verify/visit/:token" element={<VerifyVisit />} />
+            <Route path="/accept/milestone/:token" element={<MilestoneAccept />} />
             <Route path="/app" element={<Protected><AppShell /></Protected>}>
               <Route index element={<Dashboard />} />
               <Route path="approvals" element={<Approvals />} />
@@ -109,6 +112,7 @@ function App() {
               <Route path="field/map" element={<RouteMap />} />
               <Route path="gate" element={<Gate />} />
               <Route path="reception" element={<ReceptionDesk />} />
+              <Route path="support/settings" element={<SupportSettings />} />
               <Route path="hr/id-card-design" element={<IdCardDesign />} />
               <Route path="reports" element={<ReportCatalog />} />
               <Route path="reports/:rid" element={<ReportView />} />

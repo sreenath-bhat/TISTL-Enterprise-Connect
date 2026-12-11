@@ -9,8 +9,9 @@ const ICON = { task: ListTodo, approval: ClipboardCheck, leave: CalendarDays, ap
 
 function Row({ item, i }) {
   const Icon = ICON[item.kind] || InboxIcon;
+  const { api } = useApi();
   return (
-    <Link to={item.link} data-testid={`inbox-item-${i}`}
+    <Link to={item.link} data-testid={`inbox-item-${i}`} onClick={() => item.alert_id && api.post(`/alerts/${item.alert_id}/read`).catch(() => {})}
       className="flex items-center gap-3 border-b border-slate-100 px-4 py-3 transition-colors last:border-0 hover:bg-yellow-50/60">
       <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-md ${item.urgent || item.overdue ? "bg-red-50 text-red-600" : "bg-yellow-100 text-yellow-800"}`}><Icon className="h-4 w-4" /></span>
       <div className="min-w-0 flex-1">

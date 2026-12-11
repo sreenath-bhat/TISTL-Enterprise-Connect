@@ -37,7 +37,7 @@ ENTITIES = {
     "timesheets": dict(module="projects", required=["project_id", "date", "hours"], search=["user_name", "notes"], write={"admin", "operations", "member"},
                        own={"member"}, status="draft", editable={"draft", "rejected"}),
     "tickets": dict(module="support", prefix="TKT", required=["subject", "priority"], search=["subject", "number", "account_name"], read={"member"},
-                    write={"admin", "support", "member"}, own={"member"}, status="open", status_editable=True),
+                    write={"admin", "support", "member"}, own={"member"}, status="open"),
     "kb_articles": dict(module="support", required=["title", "body"], search=["title", "category"], read={"member", "sales"}, status="published"),
 }
 FILTERS = {"account_id", "project_id", "deal_id", "invoice_id", "item_id", "warehouse_id", "vendor_id", "stage", "type", "priority",
@@ -134,11 +134,12 @@ async def prepare(entity: str, doc: dict, member: dict, creating: bool):
     if entity == "tickets" and creating:
         if doc["priority"] not in SLA_HOURS:
             fail(422, "Priority must be urgent, high, medium or low")
-        fr, res = SLA_HOURS[doc["priority"]]
-        t = datetime.now(timezone.utc)
-        doc.update(first_response_due=(t + timedelta(hours=fr)).isoformat(), resolution_due=(t + timedelta(hours=res)).isoformat(),
-                   thread=[], first_response_at=None)
+        from release_b import ticket_dues
+        doc.update(thread=[], first_response_at=None)
+        doc.update(await ticket_dues(doc, datetime.now(timezone.utc)))
         doc.setdefault("queue", "General")
+    if entity == "projects":
+        doc["customer_acceptance_required"] = bool(doc.get("customer_acceptance_required"))
     if entity == "projects" and creating and not doc.get("manager_name"):
         doc["manager_name"] = member.get("name", "")
     if entity == "timesheets":
@@ -178,6 +179,12 @@ async def prepare(entity: str, doc: dict, member: dict, creating: bool):
     await prepare_facilities(entity, doc, member, creating)
     from logistics import prepare_logistics
     await prepare_logistics(entity, doc, member, creating)
+    if entity == "employee_exits":
+        from release_b import prepare_exit
+        await prepare_exit(doc, member, creating)
+    if entity == "project_changes":
+        from release_b import prepare_change
+        await prepare_change(doc, member, creating)
 
 
 async def _round_robin():
@@ -675,6 +682,9 @@ async def ticket_reply(d, b, m):
     fields = {"thread": d.get("thread", []) + [entry]}
     if not internal and m["role"] != "member" and not d.get("first_response_at"):
         fields["first_response_at"] = now()
+    if not internal and d["status"] == "pending" and d.get("created_by") == m["user_id"]:
+        from release_b import ticket_resume
+        fields.update(await ticket_resume(d, {}, m, auto=True))
     return await save("tickets", d, m, "internal_note" if internal else "reply", fields)
 
 

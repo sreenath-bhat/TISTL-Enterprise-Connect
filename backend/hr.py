@@ -26,7 +26,7 @@ ENTITIES.update({
     "employee_documents": dict(module="hr", required=["doc_type", "file_id"], search=["employee_name", "doc_type", "title"], write=HR_ADMIN | SELF,
                                status="active", own=SELF, own_field="employee_email", own_value="email"),
     "hr_documents": dict(module="hr", required=["title", "category"], search=["title", "category"], read=SELF, write=HR_ADMIN, status="published"),
-    "payroll_runs": dict(module="hr", prefix="PR", required=["month"], search=["month", "number"], read={"finance"}, status="draft", editable=set()),
+    "payroll_runs": dict(module="hr", prefix="PR", required=["month"], search=["month", "number"], read={"finance"}, write=HR_ADMIN | {"finance"}, create=HR_ADMIN, status="draft", editable=set()),
     "payslips": dict(module="hr", search=["employee_name", "month"], read={"finance"} | SELF, readonly=True, own=SELF, own_field="employee_email", own_value="email"),
 })
 
@@ -141,7 +141,7 @@ async def after_create(entity, doc, member):
     y, m = map(int, doc["month"].split("-"))
     start, end = f"{doc['month']}-01", f"{doc['month']}-{calendar.monthrange(y, m)[1]:02d}"
     totals = {"gross": 0, "net": 0, "deductions": 0, "employees": 0}
-    for emp in await db.employees.find({"tenant_id": tenant(), "status": "active", "ctc_annual": {"$gt": 0}}, {"_id": 0}).to_list(5000):
+    for emp in await db.employees.find({"tenant_id": tenant(), "status": "active", "ctc_annual": {"$gt": 0}, "exit_date": {"$not": {"$lte": end}}}, {"_id": 0}).to_list(5000):
         lwp = await db.leave_requests.find({"tenant_id": tenant(), "employee_id": emp["id"], "leave_type": "LWP", "status": "approved",
                                             "from_date": {"$lte": end}, "to_date": {"$gte": start}}, {"_id": 0}).to_list(100)
         lop = sum((min(date.fromisoformat(l["to_date"]), date.fromisoformat(end)) - max(date.fromisoformat(l["from_date"]), date.fromisoformat(start))).days + 1 for l in lwp)
@@ -213,13 +213,15 @@ async def appraisal_manager(d, b, m):
 
 
 async def payroll_finalize(d, b, m):
-    if m["role"] not in HR_ADMIN:
-        fail(403, "Only HR can finalise payroll")
-    if d["status"] != "draft":
-        fail(409, "Payroll already finalised")
+    if m["role"] not in {"admin", "finance"}:
+        fail(403, "Only finance can approve payroll")
+    if m["user_id"] in {d.get("prepared_by_id"), d.get("created_by")}:
+        fail(403, "A different person must approve payroll than the person who prepared it")
+    if d["status"] != "submitted":
+        fail(409, "Payroll must be submitted for approval first")
     if not d.get("employees"):
         fail(422, "No payslips in this run")
-    claim = await db.payroll_runs.update_one({"id": d["id"], "tenant_id": tenant(), "status": "draft", "version": d["version"]}, {"$set": {"status": "finalizing"}})
+    claim = await db.payroll_runs.update_one({"id": d["id"], "tenant_id": tenant(), "status": "submitted", "version": d["version"]}, {"$set": {"status": "finalizing"}})
     if not claim.modified_count:
         fail(409, "Payroll run was changed or is already being finalised; reload")
     y, mo = map(int, d["month"].split("-"))
@@ -227,9 +229,9 @@ async def payroll_finalize(d, b, m):
         j = await post_journal(f"{d['month']}-{calendar.monthrange(y, mo)[1]:02d}", f"Payroll {d['month']}",
                                [("5200", d["gross"], 0), ("2200", 0, d["net"]), ("2300", 0, d["deductions"])], d["number"], "payroll", m)
     except Exception:
-        await db.payroll_runs.update_one({"id": d["id"], "status": "finalizing"}, {"$set": {"status": "draft"}})
+        await db.payroll_runs.update_one({"id": d["id"], "status": "finalizing"}, {"$set": {"status": "submitted"}})
         raise
-    d = await save("payroll_runs", {**d, "status": "finalizing"}, m, "finalize", {"status": "finalized", "finalized_by": m.get("name", ""), "journal_id": j["id"]})
+    d = await save("payroll_runs", {**d, "status": "finalizing"}, m, "finalize", {"status": "finalized", "finalized_by": m.get("name", ""), "finalized_by_id": m["user_id"], "journal_id": j["id"]})
     await db.payslips.update_many({"run_id": d["id"]}, {"$set": {"status": "final"}})
     return d
 

@@ -329,15 +329,18 @@ class TestHR:
         assert (rv["gross"], rv["esi"], rv["pf"], rv["professional_tax"]) == (18000, 135, 1080, 0)
         assert c["member"].get(f"/hr/payroll/{run['id']}/payslips").status_code == 403
         assert c["finance"].get(f"/hr/payroll/{run['id']}/payslips").status_code == 200
-        assert c["finance"].post(f"/v1/payroll_runs/{run['id']}/actions/finalize").status_code == 403
-        f = c["hr"].post(f"/v1/payroll_runs/{run['id']}/actions/finalize")
+        assert c["finance"].post(f"/v1/payroll_runs/{run['id']}/actions/finalize").status_code == 409
+        assert c["finance"].post(f"/v1/payroll_runs/{run['id']}/actions/submit").status_code == 403
+        assert c["hr"].post(f"/v1/payroll_runs/{run['id']}/actions/submit").status_code == 200
+        assert c["hr"].post(f"/v1/payroll_runs/{run['id']}/actions/finalize").status_code == 403
+        f = c["finance"].post(f"/v1/payroll_runs/{run['id']}/actions/finalize")
         assert f.status_code == 200 and f.json()["status"] == "finalized"
         jid = MDB.payroll_runs.find_one({"id": run["id"]})["journal_id"]
         cleanup["journals"].append(jid)
         j = MDB.journals.find_one({"id": jid})
         lines = {l["account_code"]: (l["debit"], l["credit"]) for l in j["lines"]}
         assert lines["5200"][0] == run["gross"] and lines["2200"][1] == run["net"] and lines["2300"][1] == run["deductions"]
-        assert c["hr"].post(f"/v1/payroll_runs/{run['id']}/actions/finalize").status_code == 409
+        assert c["finance"].post(f"/v1/payroll_runs/{run['id']}/actions/finalize").status_code == 409
         assert c["hr"].patch(f"/v1/payroll_runs/{run['id']}", json={"month": "2031-02"}).status_code == 409
 
     @pytest.mark.parametrize("rid", ["R-060", "R-061", "R-062", "R-063", "R-064", "R-065"])
